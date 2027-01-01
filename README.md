@@ -33,6 +33,6 @@ Buka folder proyek di Android Studio dengan Android SDK Platform 35, Build Tools
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-APK debug tersedia di `app/build/outputs/apk/debug/app-debug.apk`. Untuk menguji hasil ekspor pada emulator atau perangkat yang terhubung, jalankan `./gradlew :app:connectedDebugAndroidTest`. Tes membuat satu MP4 yang dipotong untuk setiap rasio dan memeriksa resolusi tampilan, durasi, serta trek H.264 dan AAC.
+APK debug tersedia di `app/build/outputs/apk/debug/app-debug.apk`. Untuk menguji hasil ekspor pada emulator atau perangkat yang terhubung, jalankan `./gradlew :app:connectedDebugAndroidTest`. Tes memotong sinyal uji WAV, MP3, dan M4A, lalu mengekspor ketiga rasio ke MP4 dan memeriksa resolusi tampilan, durasi, serta trek H.264 dan AAC.
 
 `VisualizerRenderer` menggambar preset yang sama untuk pratinjau dan ekspor. `ExportTimeline` merekam data visual pada interval frame video dari PCM. `VideoExport` mengatur analisis audio, pembuatan MP4 melalui Media3 Transformer, dan penyimpanan melalui pemilih file Android.

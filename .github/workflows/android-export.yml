@@ -35,4 +35,4 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: ./gradlew :app:connectedDebugAndroidTest
+          script: ./gradlew :app:connectedDebugAndroidTest || { adb logcat -d -s ResonansiExport AndroidRuntime; exit 1; }

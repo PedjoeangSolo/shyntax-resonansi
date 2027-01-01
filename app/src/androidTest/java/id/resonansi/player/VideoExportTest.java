@@ -21,6 +21,7 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.CountDownLatch;
@@ -36,18 +37,39 @@ public class VideoExportTest {
     private static final long SOURCE_MS = 2400;
 
     @Test
-    public void exportsAllRatiosWithTrimmedAudio() throws Exception {
+    public void exportsPortraitFromWav() throws Exception {
+        verifyExport(VideoAspect.PORTRAIT, "wav");
+    }
+
+    @Test
+    public void exportsSquareFromMp3() throws Exception {
+        verifyExport(VideoAspect.SQUARE, "mp3");
+    }
+
+    @Test
+    public void exportsLandscapeFromM4a() throws Exception {
+        verifyExport(VideoAspect.LANDSCAPE, "m4a");
+    }
+
+    private static void verifyExport(VideoAspect aspect, String extension) throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Context context = instrumentation.getTargetContext();
         File directory = new File(context.getCacheDir(), "export-test");
         assertTrue(directory.isDirectory() || directory.mkdir());
-        File source = new File(directory, "test-signal.wav");
-        writeTone(source);
-        for (VideoAspect aspect : VideoAspect.values()) {
-            File output = new File(directory, aspect.name() + ".mp4");
-            export(instrumentation, context, source, output, aspect);
-            verifyTracks(output, aspect);
+        File source = new File(directory, "test-signal." + extension);
+        if ("wav".equals(extension)) {
+            writeTone(source);
+        } else {
+            try (InputStream input = instrumentation.getContext().getAssets().open(source.getName());
+                 FileOutputStream output = new FileOutputStream(source)) {
+                byte[] bytes = new byte[8192];
+                int count;
+                while ((count = input.read(bytes)) != -1) output.write(bytes, 0, count);
+            }
         }
+        File output = new File(directory, aspect.name() + ".mp4");
+        export(instrumentation, context, source, output, aspect);
+        verifyTracks(output, aspect);
     }
 
     private static void export(Instrumentation instrumentation, Context context, File source, File output,

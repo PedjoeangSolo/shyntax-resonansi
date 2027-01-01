@@ -1,0 +1,141 @@
+package id.resonansi.player;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+
+import androidx.media3.common.util.UnstableApi;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+@RunWith(AndroidJUnit4.class)
+@UnstableApi
+public class VideoExportTest {
+    private static final long CLIP_START_MS = 700;
+    private static final long CLIP_END_MS = 1450;
+    private static final long SOURCE_MS = 2400;
+
+    @Test
+    public void exportsAllRatiosWithTrimmedAudio() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        File directory = new File(context.getCacheDir(), "export-test");
+        assertTrue(directory.isDirectory() || directory.mkdir());
+        File source = new File(directory, "test-signal.wav");
+        writeTone(source);
+        for (VideoAspect aspect : VideoAspect.values()) {
+            File output = new File(directory, aspect.name() + ".mp4");
+            export(instrumentation, context, source, output, aspect);
+            verifyTracks(output, aspect);
+        }
+    }
+
+    private static void export(Instrumentation instrumentation, Context context, File source, File output,
+            VideoAspect aspect) throws InterruptedException {
+        CountDownLatch saved = new CountDownLatch(1);
+        AtomicReference<String> error = new AtomicReference<>();
+        AtomicReference<VideoExport> controller = new AtomicReference<>();
+        AtomicBoolean saveStarted = new AtomicBoolean();
+        instrumentation.runOnMainSync(() -> {
+            VideoExport exporter = new VideoExport(context, new VideoExport.Listener() {
+                @Override
+                public void changed() {
+                    VideoExport current = controller.get();
+                    if (current.state() == VideoExport.State.READY && saveStarted.compareAndSet(false, true)) {
+                        current.save(Uri.fromFile(output));
+                    }
+                }
+
+                @Override
+                public void notifyUser(String message) {
+                    if (!message.equals("Video MP4 tersimpan.")) error.set(message);
+                    saved.countDown();
+                }
+            });
+            controller.set(exporter);
+            exporter.start(Uri.fromFile(source), source.getName(),
+                    new VisualizerPreset("Uji", VisualizerPreset.SPECTRUM, 2, 1, 150),
+                    aspect, AudioClip.within(CLIP_START_MS, CLIP_END_MS, SOURCE_MS));
+        });
+        try {
+            assertTrue(aspect.label + ": export did not complete", saved.await(2, TimeUnit.MINUTES));
+            assertNull(aspect.label + ": export failed", error.get());
+        } finally {
+            instrumentation.runOnMainSync(() -> controller.get().dispose());
+        }
+    }
+
+    private static void verifyTracks(File output, VideoAspect aspect) throws Exception {
+        MediaExtractor media = new MediaExtractor();
+        MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+        try {
+            media.setDataSource(output.getAbsolutePath());
+            metadata.setDataSource(output.getAbsolutePath());
+            MediaFormat video = null;
+            MediaFormat audio = null;
+            for (int i = 0; i < media.getTrackCount(); i++) {
+                MediaFormat track = media.getTrackFormat(i);
+                String mime = track.getString(MediaFormat.KEY_MIME);
+                if ("video/avc".equals(mime)) video = track;
+                if ("audio/mp4a-latm".equals(mime)) audio = track;
+            }
+            assertNotNull(aspect.label + ": missing H.264 track", video);
+            assertNotNull(aspect.label + ": missing AAC track", audio);
+            int width = video.getInteger(MediaFormat.KEY_WIDTH);
+            int height = video.getInteger(MediaFormat.KEY_HEIGHT);
+            String rotation = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            boolean rotated = "90".equals(rotation) || "270".equals(rotation);
+            assertEquals(aspect.label, aspect.width, rotated ? height : width);
+            assertEquals(aspect.label, aspect.height, rotated ? width : height);
+            long expectedUs = (CLIP_END_MS - CLIP_START_MS) * 1000;
+            long audioUs = audio.getLong(MediaFormat.KEY_DURATION);
+            long videoUs = video.getLong(MediaFormat.KEY_DURATION);
+            // AAC samples and video frame timestamps each round to their native sample quantum.
+            assertTrue(aspect.label + ": audio duration " + audioUs, Math.abs(audioUs - expectedUs) <= 80_000);
+            assertTrue(aspect.label + ": video duration " + videoUs, Math.abs(videoUs - expectedUs) <= 80_000);
+            assertTrue(aspect.label + ": stream duration difference", Math.abs(audioUs - videoUs) <= 80_000);
+        } finally {
+            metadata.release();
+            media.release();
+        }
+    }
+
+    private static void writeTone(File destination) throws Exception {
+        int rate = 48_000;
+        int samples = (int) (SOURCE_MS * rate / 1000);
+        int dataBytes = samples * 2;
+        ByteBuffer wav = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN);
+        wav.putInt(0x46464952).putInt(36 + dataBytes).putInt(0x45564157);
+        wav.putInt(0x20746d66).putInt(16).putShort((short) 1).putShort((short) 1);
+        wav.putInt(rate).putInt(rate * 2).putShort((short) 2).putShort((short) 16);
+        wav.putInt(0x61746164).putInt(dataBytes);
+        for (int i = 0; i < samples; i++) {
+            double time = i / (double) rate;
+            int frequency = time >= 0.6 && time < 1.6 ? 880 : 220;
+            wav.putShort((short) (10_000 * Math.sin(2 * Math.PI * frequency * time)));
+        }
+        try (FileOutputStream file = new FileOutputStream(destination)) {
+            file.write(wav.array());
+        }
+    }
+}

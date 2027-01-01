@@ -47,8 +47,6 @@ final class VideoExport {
 
     enum State { IDLE, ANALYZING, RENDERING, READY, SAVING }
 
-    private static final int WIDTH = 1280;
-    private static final int HEIGHT = 720;
     private static final String LOG_TAG = "ResonansiExport";
 
     private final Context context;
@@ -85,7 +83,7 @@ final class VideoExport {
         return name;
     }
 
-    void start(Uri source, String title, VisualizerPreset preset) {
+    void start(Uri source, String title, VisualizerPreset preset, VideoAspect aspect, AudioClip clip) {
         if (state != State.IDLE) return;
         String fileName = title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         int extension = fileName.lastIndexOf('.');
@@ -99,7 +97,7 @@ final class VideoExport {
             result = new File(directory, "resonansi.mp4");
             timeline = new ExportTimeline(new File(directory, "frames"), preset.style);
 
-            EditedMediaItem item = new EditedMediaItem.Builder(MediaItem.fromUri(source))
+            EditedMediaItem item = new EditedMediaItem.Builder(clip.applyTo(MediaItem.fromUri(source)))
                     .setRemoveVideo(true)
                     .setEffects(new Effects(Arrays.asList(new ToInt16PcmAudioProcessor(),
                             new TeeAudioProcessor(timeline)), Collections.emptyList()))
@@ -110,7 +108,7 @@ final class VideoExport {
                         public void onCompleted(Composition composition, ExportResult completed) {
                             transformer = null;
                             try {
-                                render(preset, timeline.finish());
+                                render(preset, aspect, timeline.finish());
                             } catch (IOException | RuntimeException error) {
                                 fail("Visualisasi tidak dapat disiapkan.", error);
                             }
@@ -124,8 +122,8 @@ final class VideoExport {
         }
     }
 
-    private void render(VisualizerPreset preset, long durationMs) throws IOException {
-        Bitmap base = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+    private void render(VisualizerPreset preset, VideoAspect aspect, long durationMs) throws IOException {
+        Bitmap base = Bitmap.createBitmap(aspect.width, aspect.height, Bitmap.Config.ARGB_8888);
         base.eraseColor(VisualizerPreset.BACKGROUND_END[preset.background]);
         try (FileOutputStream output = new FileOutputStream(background)) {
             if (!base.compress(Bitmap.CompressFormat.PNG, 100, output)) {
@@ -140,7 +138,7 @@ final class VideoExport {
                 .setImageDurationMs(durationMs).build())
                 .setFrameRate(ExportTimeline.FPS)
                 .setEffects(new Effects(Collections.emptyList(), Collections.singletonList(
-                        new OverlayEffect(Collections.singletonList(new TimelineOverlay(timeline, preset))))))
+                        new OverlayEffect(Collections.singletonList(new TimelineOverlay(timeline, preset, aspect))))))
                 .build();
         EditedMediaItem soundtrack = new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audio)))
                 .setRemoveVideo(true)
@@ -273,14 +271,16 @@ final class VideoExport {
         private final ExportTimeline timeline;
         private final VisualizerPreset preset;
         private final float[] values;
-        private final Bitmap bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
-        private final Canvas canvas = new Canvas(bitmap);
+        private final Bitmap bitmap;
+        private final Canvas canvas;
         private final VisualizerRenderer renderer = new VisualizerRenderer();
 
-        TimelineOverlay(ExportTimeline timeline, VisualizerPreset preset) {
+        TimelineOverlay(ExportTimeline timeline, VisualizerPreset preset, VideoAspect aspect) {
             this.timeline = timeline;
             this.preset = preset;
             values = new float[timeline.valueCount()];
+            bitmap = Bitmap.createBitmap(aspect.width, aspect.height, Bitmap.Config.ARGB_8888);
+            canvas = new Canvas(bitmap);
         }
 
         @Override
@@ -290,7 +290,7 @@ final class VideoExport {
             } catch (IOException error) {
                 throw new VideoFrameProcessingException(error);
             }
-            renderer.draw(canvas, WIDTH, HEIGHT, preset, values);
+            renderer.draw(canvas, bitmap.getWidth(), bitmap.getHeight(), preset, values);
             return bitmap;
         }
 

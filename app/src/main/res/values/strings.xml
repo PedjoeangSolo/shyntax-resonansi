@@ -29,5 +29,18 @@
     <string name="export_ready">Video siap disimpan.</string>
     <string name="export_saving">Menyimpan video…</string>
     <string name="export_empty">Tambahkan audio ke antrean untuk mengekspor.</string>
-    <string name="export_format">Video 720p · 30 fps · H.264 dan AAC</string>
+    <string name="export_format">9:16, 1:1, atau 16:9 · 30 fps</string>
+    <string name="export_continue">Lanjut</string>
+    <string name="export_resolution">%1$d × %2$d · 30 fps</string>
+    <string name="export_loading_audio">Membaca audio…</string>
+    <string name="export_clip_instruction">Geser titik mulai dan akhir untuk memotong audio.</string>
+    <string name="export_clip_full_only">Trek ini hanya dapat diekspor utuh.</string>
+    <string name="export_clip_start">Mulai</string>
+    <string name="export_clip_end">Akhir</string>
+    <string name="export_clip_from">Mulai %1$s</string>
+    <string name="export_clip_to">Akhir %1$s</string>
+    <string name="export_clip_length">Durasi potongan %1$s</string>
+    <string name="export_play_clip">Putar pratinjau</string>
+    <string name="export_pause_clip">Jeda pratinjau</string>
+    <string name="export_preview_error">Audio gagal diputar di pratinjau.</string>
 </resources>

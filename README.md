@@ -18,10 +18,12 @@ Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektr
 ## Ekspor MP4
 
 1. Terapkan preset yang ingin digunakan.
-2. Tekan **Ekspor MP4**, pilih salah satu audio dari antrean, lalu tekan **Mulai ekspor**.
-3. Setelah proses selesai, tekan **Simpan MP4** dan pilih lokasi penyimpanan.
+2. Tekan **Ekspor MP4**, pilih audio dari antrean, lalu tekan **Lanjut**.
+3. Pilih rasio **9:16** (720 × 1280), **1:1** (720 × 720), atau **16:9** (1280 × 720). Pratinjau menyesuaikan dengan rasio yang dipilih.
+4. Geser titik **Mulai** dan **Akhir** untuk memotong audio. Tekan **Putar pratinjau** untuk mendengarkan bagian yang dipilih sambil melihat visualizer.
+5. Tekan **Mulai ekspor**. Setelah video siap, tekan **Simpan MP4** dan pilih lokasi penyimpanan.
 
-Resonansi memproses seluruh audio yang dipilih dan membuat MP4 1280 × 720, 30 fps, dengan video H.264 dan audio AAC. Proses menggunakan encoder perangkat dan penyimpanan sementara. Biarkan aplikasi tetap terbuka saat ekspor berlangsung.
+Resonansi memproses bagian audio yang dipilih dan membuat MP4 30 fps, dengan video H.264 dan audio AAC. Proses menggunakan encoder perangkat dan penyimpanan sementara. Biarkan aplikasi tetap terbuka saat ekspor berlangsung.
 
 ## Pengembangan
 
@@ -31,6 +33,6 @@ Buka folder proyek di Android Studio dengan Android SDK Platform 35, Build Tools
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-APK debug tersedia di `app/build/outputs/apk/debug/app-debug.apk`.
+APK debug tersedia di `app/build/outputs/apk/debug/app-debug.apk`. Untuk menguji hasil ekspor pada emulator atau perangkat yang terhubung, jalankan `./gradlew :app:connectedDebugAndroidTest`. Tes membuat satu MP4 yang dipotong untuk setiap rasio dan memeriksa resolusi tampilan, durasi, serta trek H.264 dan AAC.
 
 `VisualizerRenderer` menggambar preset yang sama untuk pratinjau dan ekspor. `ExportTimeline` merekam data visual pada interval frame video dari PCM. `VideoExport` mengatur analisis audio, pembuatan MP4 melalui Media3 Transformer, dan penyimpanan melalui pemilih file Android.

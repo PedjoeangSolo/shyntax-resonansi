@@ -77,6 +77,7 @@ public final class PlayerActivity extends Activity {
     private VisualizerPreset preset;
     private TextView presetInfo;
     private VideoExport videoExport;
+    private ExportSetup exportSetup;
     private Button export;
     private Button cancelExport;
     private TextView exportStatus;
@@ -171,12 +172,14 @@ public final class PlayerActivity extends Activity {
     protected void onStop() {
         handler.removeCallbacks(progress);
         player.pause();
+        if (exportSetup != null) exportSetup.pause();
         saveQueue();
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        if (exportSetup != null) exportSetup.dismiss();
         videoExport.dispose();
         player.release();
         super.onDestroy();
@@ -561,11 +564,17 @@ public final class PlayerActivity extends Activity {
                 .setTitle(R.string.export_track)
                 .setSingleChoiceItems(names, current, (dialog, index) -> selected[0] = index)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.export_start, (dialog, button) -> {
-                    QueueStore.Track track = candidates.get(selected[0]);
-                    player.pause();
-                    videoExport.start(track.uri, track.title, preset);
-                }).show();
+                .setPositiveButton(R.string.export_continue, (dialog, button) ->
+                        configureExport(candidates.get(selected[0]))).show();
+    }
+
+    private void configureExport(QueueStore.Track track) {
+        player.pause();
+        VisualizerPreset activePreset = preset;
+        exportSetup = new ExportSetup(this, track, activePreset,
+                (aspect, clip) -> videoExport.start(track.uri, track.title, activePreset, aspect, clip),
+                () -> exportSetup = null);
+        exportSetup.show();
     }
 
     private void openVideoDestination() {

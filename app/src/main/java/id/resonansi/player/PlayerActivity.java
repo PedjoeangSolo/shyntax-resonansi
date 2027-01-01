@@ -62,7 +62,9 @@ public final class PlayerActivity extends Activity {
     private static final int ACCENT = 0xffcdfa79;
     private final ExecutorService presetFiles = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final PcmWindow pcm = new PcmWindow();
+    private Playback playback;
+    private PcmWindow pcm;
+    private Player.Listener playerListener;
     private List<QueueStore.Track> tracks;
     private QueueStore store;
     private ExoPlayer player;
@@ -79,6 +81,7 @@ public final class PlayerActivity extends Activity {
     private Button next;
     private Button shuffle;
     private Button repeat;
+    private Button sleepTimer;
     private PresetStore presets;
     private VisualizerPreset preset;
     private TextView presetInfo;
@@ -96,6 +99,7 @@ public final class PlayerActivity extends Activity {
         public void run() {
             updateProgress();
             updateExportStatus();
+            renderSleepTimer();
             handler.postDelayed(this, 250);
         }
     };
@@ -105,8 +109,10 @@ public final class PlayerActivity extends Activity {
         super.onCreate(state);
         draftStore = new ExportDraft.Store(this);
         draft = draftStore.load();
-        store = new QueueStore(this);
-        tracks = store.restoreTracks();
+        playback = Playback.acquire(this);
+        pcm = playback.pcm;
+        store = playback.store;
+        tracks = playback.tracks;
         presets = new PresetStore(this);
         preset = presets.active(store.visualStyle(), store.palette());
         videoExport = new VideoExport(this, new VideoExport.Listener() {
@@ -120,13 +126,11 @@ public final class PlayerActivity extends Activity {
                 Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
-        player = AudioGraph.create(this, pcm);
-        player.setRepeatMode(store.repeatMode());
-        player.setShuffleModeEnabled(store.shuffle());
+        player = playback.player;
 
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         setContentView(createScreen());
-        player.addListener(new Player.Listener() {
+        playerListener = new Player.Listener() {
             @Override
             public void onMediaItemTransition(MediaItem item, int reason) {
                 playbackError = null;
@@ -150,21 +154,8 @@ public final class PlayerActivity extends Activity {
             public void onPlayerError(PlaybackException error) {
                 playbackError = "Audio gagal dibuka. Pilih ulang file atau putar trek lain.";
             }
-        });
-        if (!tracks.isEmpty()) {
-            int index = 0;
-            for (int i = 0; i < tracks.size(); i++) {
-                if (tracks.get(i).uri.toString().equals(store.activeUri())) {
-                    index = i;
-                    break;
-                }
-            }
-            long position = tracks.get(index).uri.toString().equals(store.activeUri()) ? store.position() : 0;
-            List<MediaItem> items = new ArrayList<>(tracks.size());
-            for (QueueStore.Track track : tracks) items.add(track.mediaItem());
-            player.setMediaItems(items, index, position);
-            player.prepare();
-        }
+        };
+        player.addListener(playerListener);
         renderPlayback();
         renderQueue();
         renderAppearance();
@@ -179,9 +170,15 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // Started while visible so that playback can continue after leaving the app.
+        startService(new Intent(this, PlaybackService.class));
+    }
+
+    @Override
     protected void onStop() {
         handler.removeCallbacks(progress);
-        player.pause();
         if (exportSetup != null) exportSetup.pause();
         saveQueue();
         super.onStop();
@@ -192,7 +189,8 @@ public final class PlayerActivity extends Activity {
         if (exportSetup != null) exportSetup.dismiss();
         presetFiles.shutdownNow();
         videoExport.dispose();
-        player.release();
+        player.removeListener(playerListener);
+        Playback.release();
         super.onDestroy();
     }
 
@@ -315,6 +313,10 @@ public final class PlayerActivity extends Activity {
         });
         playbackModes.addView(shuffle, weighted());
         playbackModes.addView(repeat, weighted());
+        sleepTimer = button("Timer tidur");
+        styleButton(sleepTimer, false);
+        sleepTimer.setOnClickListener(view -> chooseSleepTimer());
+        playbackModes.addView(sleepTimer, weighted());
         addWithTop(hero, playbackModes, 6);
 
         LinearLayout presetRow = row();
@@ -416,6 +418,24 @@ public final class PlayerActivity extends Activity {
         repeat.setText(mode == Player.REPEAT_MODE_ONE ? "Ulang satu"
                 : mode == Player.REPEAT_MODE_ALL ? "Ulang semua" : "Ulang nonaktif");
         styleButton(repeat, mode != Player.REPEAT_MODE_OFF);
+    }
+
+    private void chooseSleepTimer() {
+        int[] minutes = {0, 15, 30, 60};
+        String[] choices = {"Mati", "15 menit", "30 menit", "60 menit"};
+        new AlertDialog.Builder(this).setTitle("Timer tidur").setItems(choices, (dialog, choice) -> {
+            playback.sleepAfter(minutes[choice]);
+            renderSleepTimer();
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void renderSleepTimer() {
+        int left = playback.sleepMinutesLeft();
+        String text = left == 0 ? "Timer tidur" : "Tidur " + left + " mnt";
+        if (!TextUtils.equals(sleepTimer.getText(), text)) {
+            sleepTimer.setText(text);
+            styleButton(sleepTimer, left > 0);
+        }
     }
 
     private void renderAppearance() {
@@ -847,8 +867,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void saveQueue() {
-        MediaItem current = player.getCurrentMediaItem();
-        store.save(tracks, current == null ? "" : current.mediaId, player.getCurrentPosition());
+        playback.save();
     }
 
     private void saveSettings() {

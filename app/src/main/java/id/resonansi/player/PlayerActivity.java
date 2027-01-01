@@ -29,6 +29,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -319,6 +320,12 @@ public final class PlayerActivity extends Activity {
         playbackModes.addView(sleepTimer, weighted());
         addWithTop(hero, playbackModes, 6);
 
+        Button equalizer = button("Equalizer");
+        styleButton(equalizer, false);
+        equalizer.setOnClickListener(view -> showEqualizer());
+        addWithTop(hero, equalizer, 6);
+        equalizer.getLayoutParams().height = dp(48);
+
         LinearLayout presetRow = row();
         LinearLayout presetSummary = column();
         presetSummary.addView(label("Preset visualizer", 19, TEXT, true));
@@ -418,6 +425,67 @@ public final class PlayerActivity extends Activity {
         repeat.setText(mode == Player.REPEAT_MODE_ONE ? "Ulang satu"
                 : mode == Player.REPEAT_MODE_ALL ? "Ulang semua" : "Ulang nonaktif");
         styleButton(repeat, mode != Player.REPEAT_MODE_OFF);
+    }
+
+    private void showEqualizer() {
+        AudioTone tone = playback.tone;
+        if (!tone.available()) {
+            Toast.makeText(this, "Perangkat ini tidak menyediakan equalizer.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        LinearLayout form = column();
+        form.setPadding(dp(20), dp(8), dp(20), dp(8));
+        Switch power = new Switch(this);
+        power.setText("Aktifkan equalizer");
+        power.setChecked(tone.enabled());
+        power.setOnCheckedChangeListener((view, checked) -> tone.setEnabled(checked));
+        form.addView(power, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        int minimum = tone.minimum();
+        SeekBar[] bars = new SeekBar[tone.bandCount()];
+        for (int i = 0; i < bars.length; i++) {
+            final int band = i;
+            int hertz = tone.centerHertz(band);
+            String name = hertz >= 1000 ? String.format(Locale.ROOT, "%.1f kHz", hertz / 1000f) : hertz + " Hz";
+            TextView value = label("", 13, SECONDARY, false);
+            addWithTop(form, value, 8);
+            SeekBar bar = new SeekBar(this);
+            bar.setContentDescription(name);
+            bar.setMax(tone.maximum() - minimum);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar source, int progress, boolean fromUser) {
+                    value.setText(String.format(Locale.ROOT, "%s  %+.1f dB", name, (progress + minimum) / 100f));
+                    if (!fromUser) return;
+                    tone.setLevel(band, progress + minimum);
+                    power.setChecked(true);
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar source) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar source) {}
+            });
+            value.setText(String.format(Locale.ROOT, "%s  %+.1f dB", name, tone.level(band) / 100f));
+            bar.setProgress(tone.level(band) - minimum);
+            form.addView(bar, new LinearLayout.LayoutParams(-1, dp(40)));
+            bars[band] = bar;
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Equalizer").setView(scroll)
+                .setNeutralButton("Datar", null)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.show();
+        // Set after show() so that resetting keeps the dialog open.
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
+            for (int band = 0; band < bars.length; band++) {
+                tone.setLevel(band, 0);
+                bars[band].setProgress(-minimum);
+            }
+        });
     }
 
     private void chooseSleepTimer() {

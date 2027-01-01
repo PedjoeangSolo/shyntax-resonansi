@@ -1,6 +1,7 @@
 package id.resonansi.player;
 
 import android.content.Context;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -27,6 +28,7 @@ final class Playback {
     final QueueStore store;
     final List<QueueStore.Track> tracks;
     final ExoPlayer player;
+    final AudioTone tone;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long sleepAt;
     private final Runnable sleep;
@@ -36,6 +38,9 @@ final class Playback {
         tracks = store.restoreTracks();
         player = AudioGraph.create(context, pcm);
         player.setWakeMode(C.WAKE_MODE_LOCAL);
+        int audioSession = context.getSystemService(AudioManager.class).generateAudioSessionId();
+        player.setAudioSessionId(audioSession);
+        tone = new AudioTone(context, audioSession);
         player.setRepeatMode(store.repeatMode());
         player.setShuffleModeEnabled(store.shuffle());
         sleep = () -> {
@@ -62,6 +67,7 @@ final class Playback {
         if (current == null || --holders > 0) return;
         current.handler.removeCallbacks(current.sleep);
         current.save();
+        current.tone.release();
         current.player.release();
         current = null;
     }

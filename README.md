@@ -9,7 +9,7 @@ Aplikasi Android untuk memutar audio lokal dan mengekspor video visualizer yang 
 3. Gunakan kontrol untuk menjeda, mencari posisi, berpindah trek, mengacak, atau mengulang.
 4. Ketuk trek dalam **Antrean** untuk memutarnya. Ketuk **×** untuk menghapusnya dari antrean.
 
-Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan izin yang persisten. Pemutaran tetap berjalan di latar belakang, dengan kontrol di notifikasi, layar kunci, dan headset. **Timer tidur** menjeda pemutaran setelah 15, 30, atau 60 menit.
+Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan izin yang persisten. Pemutaran tetap berjalan di latar belakang, dengan kontrol di notifikasi, layar kunci, dan headset. **Timer tidur** menjeda pemutaran setelah 15, 30, atau 60 menit. **Equalizer** mengatur suara pemutaran dengan equalizer bawaan perangkat; pengaturannya tersimpan dan tidak diterapkan pada MP4 yang diekspor.
 
 ## Preset visualizer
 

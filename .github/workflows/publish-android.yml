@@ -1,0 +1,43 @@
+name: Publish Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: e0ff27c46ad5717af7d27ce1f85603b2cf9128db
+      - name: Verify successful Android tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run view 53215860746 --json conclusion,headSha --jq '[.conclusion,.headSha] | join(" ")')
+          test "$result" = "success $(git rev-parse HEAD)"
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build APK
+        run: |
+          ./gradlew :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk Resonansi-0.5.0-debug.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<'NOTES'
+          - Draf otomatis untuk trek, bagian audio, preset, rasio, resolusi, dan layer.
+          - Ekspor MP4 720p atau 1080p dengan perkiraan ukuran sebelum ekspor.
+          - Pemulihan data draf dan ekspor di kedua resolusi lulus uji pada emulator Android 35.
+
+          Aset unduhan adalah APK debug untuk Android 6.0 ke atas. APK ini dibangun di GitHub Actions dan memakai kunci debug runner, sehingga Android dapat menolak pemasangan sebagai pembaruan atas APK yang ditandatangani dengan kunci lain.
+          NOTES
+          gh release create v0.5.0 Resonansi-0.5.0-debug.apk --target "$(git rev-parse HEAD)" --title 'Resonansi 0.5.0' --notes-file release-notes.md --latest

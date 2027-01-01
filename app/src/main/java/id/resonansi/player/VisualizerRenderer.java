@@ -5,6 +5,8 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 
 /** Paints the same preset into the live view and video frames. */
@@ -14,6 +16,10 @@ final class VisualizerRenderer {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path trace = new Path();
+    private final Path coverClip = new Path();
+    private final RectF coverBounds = new RectF();
+    private final Rect coverSource = new Rect();
+    private final Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final LayerRenderer layerRenderer = new LayerRenderer();
     private Shader background;
     private int lastWidth;
@@ -54,6 +60,17 @@ final class VisualizerRenderer {
                 break;
             case VisualizerPreset.ORBIT:
                 drawOrbit(canvas, width, height, values, preset);
+                break;
+            case VisualizerPreset.PULSAR:
+                drawPulsar(canvas, width, height, values, preset, layers);
+                // The cover is already drawn inside the ring; only the title remains.
+                layers = new VideoLayers(null, layers.title, layers.coverPlacement, layers.titlePlacement);
+                break;
+            case VisualizerPreset.MIRROR:
+                drawMirror(canvas, width, height, values, preset);
+                break;
+            case VisualizerPreset.PARTICLES:
+                drawParticles(canvas, width, height, values, preset);
                 break;
             default:
                 drawSpectrum(canvas, width, height, values, preset);
@@ -113,5 +130,105 @@ final class VisualizerRenderer {
         paint.setStrokeCap(Paint.Cap.BUTT);
         paint.setColor(Color.argb(35, 228, 242, 255));
         canvas.drawCircle(centerX, centerY, radius * .65f, paint);
+    }
+
+    /** Radial bars around a circular cover that swells with the bass. */
+    private void drawPulsar(Canvas canvas, float width, float height, float[] values,
+            VisualizerPreset preset, VideoLayers layers) {
+        float dimension = Math.min(width, height);
+        boolean hasCover = layers.cover != null;
+        float centerX = hasCover ? width * layers.coverPlacement.x / 100f : width / 2;
+        float centerY = hasCover ? height * layers.coverPlacement.y / 100f : height / 2;
+        float size = hasCover ? dimension * layers.coverPlacement.size / 200f : dimension * .2f;
+        float bass = bass(values, preset);
+        float radius = size * (1 + bass * .12f);
+        int tint = VisualizerPreset.TINTS[preset.palette];
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(tint);
+        paint.setAlpha(25 + Math.round(bass * 55));
+        canvas.drawCircle(centerX, centerY, radius * (1.18f + bass * .12f), paint);
+
+        paint.setStrokeWidth(Math.max(1f, dimension * .007f));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColor(tint);
+        for (int i = 0; i < BAND_COUNT * 2; i++) {
+            int index = i < BAND_COUNT ? i : BAND_COUNT * 2 - i - 1;
+            double angle = Math.PI * (i + .5) / BAND_COUNT + Math.PI / 2;
+            float x = (float) Math.cos(angle);
+            float y = (float) Math.sin(angle);
+            float level = level(values[index], preset);
+            float start = radius + dimension * .018f;
+            float end = start + dimension * (.006f + level * .2f);
+            paint.setAlpha(140 + Math.round(level * 115));
+            canvas.drawLine(centerX + x * start, centerY + y * start,
+                    centerX + x * end, centerY + y * end, paint);
+        }
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        paint.setAlpha(255);
+
+        if (hasCover && layers.coverPlacement.alpha() > 0) {
+            int side = Math.min(layers.cover.getWidth(), layers.cover.getHeight());
+            int left = (layers.cover.getWidth() - side) / 2;
+            int top = (layers.cover.getHeight() - side) / 2;
+            coverSource.set(left, top, left + side, top + side);
+            coverBounds.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius);
+            coverClip.reset();
+            coverClip.addCircle(centerX, centerY, radius, Path.Direction.CW);
+            coverPaint.setAlpha(layers.coverPlacement.alpha());
+            int save = canvas.save();
+            canvas.clipPath(coverClip);
+            canvas.drawBitmap(layers.cover, coverSource, coverBounds, coverPaint);
+            canvas.restoreToCount(save);
+        } else if (!hasCover) {
+            paint.setAlpha(45 + Math.round(bass * 80));
+            canvas.drawCircle(centerX, centerY, radius * .92f, paint);
+            paint.setAlpha(255);
+        }
+    }
+
+    /** Bars that grow from the middle line, with bass in the centre. */
+    private void drawMirror(Canvas canvas, float width, float height, float[] values, VisualizerPreset preset) {
+        float step = width * .9f / (BAND_COUNT * 2);
+        float middle = height / 2;
+        paint.setColor(VisualizerPreset.TINTS[preset.palette]);
+        for (int i = 0; i < BAND_COUNT; i++) {
+            float level = level(values[i], preset);
+            float half = height * (.006f + level * .32f);
+            paint.setAlpha(150 + Math.round(level * 105));
+            float right = width / 2 + i * step;
+            float left = width / 2 - (i + 1) * step;
+            canvas.drawRoundRect(right + step * .15f, middle - half, right + step * .85f, middle + half,
+                    step * .35f, step * .35f, paint);
+            canvas.drawRoundRect(left + step * .15f, middle - half, left + step * .85f, middle + half,
+                    step * .35f, step * .35f, paint);
+        }
+    }
+
+    /** Dots pushed outward by their band. Positions depend only on the levels, so export matches preview. */
+    private void drawParticles(Canvas canvas, float width, float height, float[] values, VisualizerPreset preset) {
+        float dimension = Math.min(width, height);
+        float bass = bass(values, preset);
+        paint.setColor(VisualizerPreset.TINTS[preset.palette]);
+        for (int i = 0; i < BAND_COUNT * 6; i++) {
+            float level = level(values[i % BAND_COUNT], preset);
+            double angle = i * 2.399963; // golden angle spreads the dots evenly
+            float spread = .08f + .34f * ((i * 37) % 101) / 101f;
+            float distance = dimension * (spread + level * .12f + bass * .04f);
+            paint.setAlpha(60 + Math.round(level * 195));
+            canvas.drawCircle(width / 2 + (float) Math.cos(angle) * distance,
+                    height / 2 + (float) Math.sin(angle) * distance,
+                    dimension * (.004f + level * .012f), paint);
+        }
+    }
+
+    private static float level(float value, VisualizerPreset preset) {
+        return Math.max(0, Math.min(1, value * preset.response / 100f));
+    }
+
+    private static float bass(float[] values, VisualizerPreset preset) {
+        float sum = 0;
+        for (int i = 0; i < 6; i++) sum += level(values[i], preset);
+        return sum / 6;
     }
 }

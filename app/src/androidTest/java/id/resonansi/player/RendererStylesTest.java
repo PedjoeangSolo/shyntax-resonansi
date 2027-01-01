@@ -1,0 +1,42 @@
+package id.resonansi.player;
+
+import static org.junit.Assert.assertTrue;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.util.Arrays;
+
+@RunWith(AndroidJUnit4.class)
+public class RendererStylesTest {
+    @Test
+    public void everyStyleReactsToAudioWithAndWithoutCover() {
+        Bitmap cover = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888);
+        cover.eraseColor(Color.RED);
+        VideoLayers withCover = new VideoLayers(cover, "Judul",
+                VideoLayers.EMPTY.coverPlacement, VideoLayers.EMPTY.titlePlacement);
+        for (int style = 0; style < VisualizerPreset.STYLES.length; style++) {
+            for (VideoLayers layers : new VideoLayers[]{VideoLayers.EMPTY, withCover}) {
+                Bitmap quiet = render(style, layers, 0f);
+                Bitmap loud = render(style, layers, .8f);
+                assertTrue("Style " + style + " ignores audio", !quiet.sameAs(loud));
+            }
+        }
+    }
+
+    private static Bitmap render(int style, VideoLayers layers, float level) {
+        float[] values = new float[style == VisualizerPreset.WAVEFORM
+                ? VisualizerRenderer.WAVE_POINTS : VisualizerRenderer.BAND_COUNT];
+        Arrays.fill(values, level);
+        Bitmap bitmap = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888);
+        new VisualizerRenderer().draw(new Canvas(bitmap), 360, 640,
+                new VisualizerPreset("Uji", style, 0, 0, 100), values, layers);
+        return bitmap;
+    }
+}

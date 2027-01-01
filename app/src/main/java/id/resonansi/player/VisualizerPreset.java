@@ -7,7 +7,10 @@ final class VisualizerPreset {
     static final int SPECTRUM = 0;
     static final int WAVEFORM = 1;
     static final int ORBIT = 2;
-    static final String[] STYLES = {"Spektrum", "Gelombang", "Orbit"};
+    static final int PULSAR = 3;
+    static final int MIRROR = 4;
+    static final int PARTICLES = 5;
+    static final String[] STYLES = {"Spektrum", "Gelombang", "Orbit", "Pulsar", "Cermin", "Partikel"};
     static final String[] COLORS = {"Limau", "Sian", "Merah muda", "Ungu", "Putih", "Jingga"};
     static final int[] TINTS = {0xffcdfa79, 0xff75e7fc, 0xffffa8cb, 0xffc8b0ff, 0xfff2f6fa, 0xffffbd70};
     static final String[] BACKGROUNDS = {"Senja biru", "Hitam", "Ungu malam", "Hijau gelap"};

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Resonansi</string>
+    <string name="app_name">Shyntax Resonansi</string>
     <string name="preset_summary">%1$s · %2$s</string>
     <string name="preset_manage">Kelola preset</string>
     <string name="preset_new">Buat preset</string>
@@ -46,7 +46,7 @@
     <string name="preset_share">Bagikan preset</string>
     <string name="preset_import">Impor preset</string>
     <string name="preset_imported">Preset diimpor dan digunakan.</string>
-    <string name="preset_import_error">File ini bukan preset Resonansi yang didukung.</string>
+    <string name="preset_import_error">File ini bukan preset Shyntax Resonansi yang didukung.</string>
     <string name="preset_share_error">Preset gagal dibagikan.</string>
     <string name="document_picker_unavailable">Pemilih file tidak tersedia.</string>
     <string name="layer_edit">Edit layer</string>

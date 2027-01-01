@@ -223,7 +223,7 @@ public final class PlayerActivity extends Activity {
         scroll.addView(content);
 
         LinearLayout header = row();
-        TextView brand = label("Resonansi", 26, TEXT, true);
+        TextView brand = label("Shyntax Resonansi", 21, TEXT, true);
         brand.setLetterSpacing(-.035f);
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         Button add = button("+ Audio");

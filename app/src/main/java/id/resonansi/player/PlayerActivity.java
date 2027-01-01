@@ -39,22 +39,28 @@ import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @UnstableApi
 public final class PlayerActivity extends Activity {
     private static final int PICK_AUDIO = 40;
     private static final int SAVE_VIDEO = 41;
+    private static final int PICK_COVER = 42;
+    private static final int IMPORT_PRESET = 43;
     private static final int BACKGROUND = 0xff0d131b;
     private static final int PANEL = 0xff15212d;
     private static final int BORDER = 0xff283a4b;
     private static final int TEXT = 0xffedf5fa;
     private static final int SECONDARY = 0xffa7bac8;
     private static final int ACCENT = 0xffcdfa79;
+    private final ExecutorService presetFiles = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final PcmWindow pcm = new PcmWindow();
     private List<QueueStore.Track> tracks;
@@ -180,6 +186,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (exportSetup != null) exportSetup.dismiss();
+        presetFiles.shutdownNow();
         videoExport.dispose();
         player.release();
         super.onDestroy();
@@ -420,9 +427,10 @@ public final class PlayerActivity extends Activity {
 
     private void showPresets() {
         List<VisualizerPreset> saved = presets.presets();
-        String[] names = new String[saved.size() + 1];
+        String[] names = new String[saved.size() + 2];
         names[0] = getString(R.string.preset_new);
-        for (int i = 0; i < saved.size(); i++) names[i + 1] = saved.get(i).name;
+        names[1] = getString(R.string.preset_import);
+        for (int i = 0; i < saved.size(); i++) names[i + 2] = saved.get(i).name;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.preset_manage)
                 .setItems(names, (dialog, choice) -> {
@@ -431,8 +439,10 @@ public final class PlayerActivity extends Activity {
                                 getString(R.string.preset_default_name), preset.style, preset.palette,
                                 preset.background, preset.response);
                         editPreset(-1, current);
+                    } else if (choice == 1) {
+                        openPresetFile();
                     } else {
-                        showPresetActions(choice - 1, saved.get(choice - 1));
+                        showPresetActions(choice - 2, saved.get(choice - 2));
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
@@ -441,16 +451,55 @@ public final class PlayerActivity extends Activity {
 
     private void showPresetActions(int index, VisualizerPreset selected) {
         String[] actions = {getString(R.string.preset_apply), getString(R.string.preset_edit),
-                getString(R.string.preset_delete)};
+                getString(R.string.preset_share), getString(R.string.preset_delete)};
         new AlertDialog.Builder(this).setTitle(selected.name).setItems(actions, (dialog, choice) -> {
             if (choice == 0) applyPreset(selected);
             else if (choice == 1) editPreset(index, selected);
+            else if (choice == 2) sharePreset(selected);
             else new AlertDialog.Builder(this)
                     .setMessage(getString(R.string.preset_delete_prompt, selected.name))
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.preset_delete, (confirm, button) -> presets.delete(index))
                     .show();
         }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void sharePreset(VisualizerPreset selected) {
+        try {
+            Intent share = PresetTransfer.shareIntent(this, selected);
+            startActivity(Intent.createChooser(share, getText(R.string.preset_share)));
+        } catch (IOException | RuntimeException error) {
+            Toast.makeText(this, R.string.preset_share_error, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openPresetFile() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("*/*");
+        picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain",
+                "application/octet-stream"});
+        openDocumentPicker(picker, IMPORT_PRESET);
+    }
+
+    private void importPreset(Uri uri) {
+        presetFiles.execute(() -> {
+            try {
+                VisualizerPreset imported = PresetTransfer.read(this, uri);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    presets.save(-1, imported);
+                    applyPreset(imported);
+                    Toast.makeText(this, R.string.preset_imported, Toast.LENGTH_SHORT).show();
+                });
+            } catch (IOException | RuntimeException error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, R.string.preset_import_error, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
     }
 
     private void editPreset(int index, VisualizerPreset selected) {
@@ -572,9 +621,24 @@ public final class PlayerActivity extends Activity {
         player.pause();
         VisualizerPreset activePreset = preset;
         exportSetup = new ExportSetup(this, track, activePreset,
-                (aspect, clip) -> videoExport.start(track.uri, track.title, activePreset, aspect, clip),
-                () -> exportSetup = null);
+                (aspect, clip, layers) -> videoExport.start(track.uri, track.title, activePreset, aspect, clip, layers),
+                this::openCoverFile, () -> exportSetup = null);
         exportSetup.show();
+    }
+
+    private void openCoverFile() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("image/*");
+        openDocumentPicker(pick, PICK_COVER);
+    }
+
+    private void openDocumentPicker(Intent picker, int request) {
+        try {
+            startActivityForResult(picker, request);
+        } catch (android.content.ActivityNotFoundException error) {
+            Toast.makeText(this, R.string.document_picker_unavailable, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void openVideoDestination() {
@@ -680,6 +744,14 @@ public final class PlayerActivity extends Activity {
         if (result != RESULT_OK || data == null) return;
         if (request == SAVE_VIDEO) {
             if (data.getData() != null) videoExport.save(data.getData());
+            return;
+        }
+        if (request == PICK_COVER) {
+            if (exportSetup != null && data.getData() != null) exportSetup.loadCover(data.getData());
+            return;
+        }
+        if (request == IMPORT_PRESET) {
+            if (data.getData() != null) importPreset(data.getData());
             return;
         }
         if (request != PICK_AUDIO) return;

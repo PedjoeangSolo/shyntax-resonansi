@@ -2,6 +2,7 @@ package id.resonansi.player;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -22,7 +23,7 @@ import java.util.Locale;
 @UnstableApi
 final class ExportSetup {
     interface Listener {
-        void export(VideoAspect aspect, AudioClip clip);
+        void export(VideoAspect aspect, AudioClip clip, VideoLayers layers);
     }
 
     private final ExoPlayer player;
@@ -40,12 +41,14 @@ final class ExportSetup {
     private final Activity activity;
 
     private VideoAspect aspect = VideoAspect.LANDSCAPE;
+    private VideoLayers layers = VideoLayers.EMPTY;
+    private LayerEditor layerEditor;
     private long durationMs;
     private boolean loaded;
     private boolean prepareClip = true;
 
     ExportSetup(Activity activity, QueueStore.Track track, VisualizerPreset preset, Listener listener,
-            Runnable dismissed) {
+            Runnable pickCover, Runnable dismissed) {
         this.activity = activity;
         source = track.mediaItem();
         PcmWindow pcm = new PcmWindow();
@@ -74,6 +77,23 @@ final class ExportSetup {
         dimensions = text(form);
         showAspect(aspect);
 
+        Button editLayers = new Button(activity);
+        editLayers.setAllCaps(false);
+        editLayers.setText(R.string.layer_edit);
+        editLayers.setOnClickListener(view -> {
+            CharSequence metadataTitle = player.getMediaMetadata().title;
+            String title = metadataTitle == null || track.title.contentEquals(metadataTitle)
+                    ? track.title.replaceFirst("\\.[A-Za-z0-9]{2,5}$", "") : metadataTitle.toString();
+            layerEditor = new LayerEditor(activity, pcm, preset, aspect, layers, title, pickCover,
+                    updated -> {
+                        layers = updated;
+                        preview.setLayers(updated);
+                    }, () -> layerEditor = null);
+            layerEditor.setPlaying(player.isPlaying());
+            layerEditor.show();
+        });
+        form.addView(editLayers, new LinearLayout.LayoutParams(-1, dp(48)));
+
         hint = text(form);
         hint.setText(R.string.export_loading_audio);
         startLabel = text(form);
@@ -96,9 +116,10 @@ final class ExportSetup {
                 .setTitle(track.title)
                 .setView(scroller)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.export_start, (view, button) -> listener.export(aspect, selectedClip()))
+                .setPositiveButton(R.string.export_start, (view, button) -> listener.export(aspect, selectedClip(), layers))
                 .create();
         dialog.setOnDismissListener(view -> {
+            if (layerEditor != null) layerEditor.dismiss();
             player.release();
             dismissed.run();
         });
@@ -124,6 +145,7 @@ final class ExportSetup {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                 }
                 preview.setPlaying(player.isPlaying());
+                if (layerEditor != null) layerEditor.setPlaying(player.isPlaying());
                 boolean active = player.getPlayWhenReady() && player.getPlayerError() == null
                         && player.getPlaybackState() != Player.STATE_ENDED;
                 play.setEnabled(loaded);
@@ -138,6 +160,10 @@ final class ExportSetup {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         player.setMediaItem(source);
         player.prepare();
+    }
+
+    void loadCover(Uri uri) {
+        if (layerEditor != null) layerEditor.loadCover(uri);
     }
 
     void pause() {

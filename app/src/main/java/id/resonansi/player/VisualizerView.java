@@ -18,6 +18,7 @@ final class VisualizerView extends View {
     private final float[] waveform = new float[VisualizerRenderer.WAVE_POINTS];
     private VisualizerPreset preset;
     private VideoAspect aspect;
+    private VideoLayers layers = VideoLayers.EMPTY;
     private boolean playing;
 
     VisualizerView(Context context, PcmWindow pcm) {
@@ -28,6 +29,11 @@ final class VisualizerView extends View {
 
     void configure(VisualizerPreset preset) {
         this.preset = preset;
+        invalidate();
+    }
+
+    void setLayers(VideoLayers layers) {
+        this.layers = layers;
         invalidate();
     }
 
@@ -63,7 +69,7 @@ final class VisualizerView extends View {
         }
         float[] values = wave ? waveform : smoothed;
         if (aspect == null) {
-            renderer.draw(canvas, getWidth(), getHeight(), preset, values);
+            renderer.draw(canvas, getWidth(), getHeight(), preset, values, layers);
         } else {
             float scale = aspect.scaleToFit(getWidth(), getHeight());
             int save = canvas.save();
@@ -71,7 +77,7 @@ final class VisualizerView extends View {
                     (getHeight() - aspect.height * scale) / 2);
             canvas.scale(scale, scale);
             canvas.clipRect(0, 0, aspect.width, aspect.height);
-            renderer.draw(canvas, aspect.width, aspect.height, preset, values);
+            renderer.draw(canvas, aspect.width, aspect.height, preset, values, layers);
             canvas.restoreToCount(save);
         }
         if (playing) postInvalidateDelayed(32);

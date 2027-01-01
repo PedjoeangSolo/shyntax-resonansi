@@ -7,6 +7,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Matrix;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
@@ -68,12 +71,20 @@ public class VideoExportTest {
             }
         }
         File output = new File(directory, aspect.name() + ".mp4");
-        export(instrumentation, context, source, output, aspect);
-        verifyTracks(output, aspect);
+        Bitmap cover = Bitmap.createBitmap(48, 36, Bitmap.Config.ARGB_8888);
+        cover.eraseColor(Color.MAGENTA);
+        VideoLayers layers = new VideoLayers(cover, "RESONANSI",
+                new VideoLayers.Placement(30, 53, 30, 40), new VideoLayers.Placement(62, 22, 9, 20));
+        try {
+            export(instrumentation, context, source, output, aspect, layers);
+            verifyTracks(output, aspect);
+        } finally {
+            cover.recycle();
+        }
     }
 
     private static void export(Instrumentation instrumentation, Context context, File source, File output,
-            VideoAspect aspect) throws InterruptedException {
+            VideoAspect aspect, VideoLayers layers) throws InterruptedException {
         CountDownLatch saved = new CountDownLatch(1);
         AtomicReference<String> error = new AtomicReference<>();
         AtomicReference<VideoExport> controller = new AtomicReference<>();
@@ -97,7 +108,7 @@ public class VideoExportTest {
             controller.set(exporter);
             exporter.start(Uri.fromFile(source), source.getName(),
                     new VisualizerPreset("Uji", VisualizerPreset.SPECTRUM, 2, 1, 150),
-                    aspect, AudioClip.within(CLIP_START_MS, CLIP_END_MS, SOURCE_MS));
+                    aspect, AudioClip.within(CLIP_START_MS, CLIP_END_MS, SOURCE_MS), layers);
         });
         try {
             assertTrue(aspect.label + ": export did not complete", saved.await(2, TimeUnit.MINUTES));
@@ -136,9 +147,45 @@ public class VideoExportTest {
             assertTrue(aspect.label + ": audio duration " + audioUs, Math.abs(audioUs - expectedUs) <= 80_000);
             assertTrue(aspect.label + ": video duration " + videoUs, Math.abs(videoUs - expectedUs) <= 80_000);
             assertTrue(aspect.label + ": stream duration difference", Math.abs(audioUs - videoUs) <= 80_000);
+            verifyLayers(metadata, aspect, rotated ? Integer.parseInt(rotation) : 0);
         } finally {
             metadata.release();
             media.release();
+        }
+    }
+
+    private static void verifyLayers(MediaMetadataRetriever metadata, VideoAspect aspect, int rotation) {
+        Bitmap decoded = metadata.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+        assertNotNull(aspect.label + ": could not decode an exported frame", decoded);
+        Bitmap preview = decoded;
+        try {
+            if (rotation != 0 && decoded.getWidth() == aspect.height && decoded.getHeight() == aspect.width) {
+                Matrix matrix = new Matrix();
+                matrix.postRotate(rotation);
+                preview = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), matrix, true);
+            }
+            assertEquals(aspect.width, preview.getWidth());
+            assertEquals(aspect.height, preview.getHeight());
+            int cover = preview.getPixel(Math.round(aspect.width * .30f), Math.round(aspect.height * .53f));
+            int red = Color.red(cover);
+            assertTrue(aspect.label + ": cover placement and alpha, red=" + red,
+                    red >= 115 && red <= 205 && Color.blue(cover) >= 115 && Color.green(cover) < 80);
+
+            int titlePixels = 0;
+            int opaqueTitlePixels = 0;
+            for (int y = aspect.height * 17 / 100; y < aspect.height * 28 / 100; y += 2) {
+                for (int x = aspect.width * 40 / 100; x < aspect.width * 85 / 100; x += 2) {
+                    int pixel = preview.getPixel(x, y);
+                    int darkest = Math.min(Color.red(pixel), Math.min(Color.green(pixel), Color.blue(pixel)));
+                    if (darkest >= 155) titlePixels++;
+                    if (darkest > 235) opaqueTitlePixels++;
+                }
+            }
+            assertTrue(aspect.label + ": title missing at its selected position", titlePixels > 20);
+            assertTrue(aspect.label + ": title transparency not applied", opaqueTitlePixels < titlePixels / 5);
+        } finally {
+            if (preview != decoded) preview.recycle();
+            decoded.recycle();
         }
     }
 

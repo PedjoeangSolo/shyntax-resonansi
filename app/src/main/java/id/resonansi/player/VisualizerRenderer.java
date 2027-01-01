@@ -14,12 +14,13 @@ final class VisualizerRenderer {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path trace = new Path();
+    private final LayerRenderer layerRenderer = new LayerRenderer();
     private Shader background;
     private int lastWidth;
     private int lastHeight;
     private int lastBackground = -1;
 
-    void draw(Canvas canvas, int width, int height, VisualizerPreset preset, float[] values) {
+    void draw(Canvas canvas, int width, int height, VisualizerPreset preset, float[] values, VideoLayers layers) {
         if (width == 0 || height == 0) return;
         if (width != lastWidth || height != lastHeight || preset.background != lastBackground) {
             background = new LinearGradient(0, 0, width, height,
@@ -57,6 +58,7 @@ final class VisualizerRenderer {
             default:
                 drawSpectrum(canvas, width, height, values, preset);
         }
+        layerRenderer.draw(canvas, width, height, layers);
     }
 
     private void drawSpectrum(Canvas canvas, float width, float height, float[] values, VisualizerPreset preset) {

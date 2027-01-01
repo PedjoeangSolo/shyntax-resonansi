@@ -83,7 +83,7 @@ final class VideoExport {
         return name;
     }
 
-    void start(Uri source, String title, VisualizerPreset preset, VideoAspect aspect, AudioClip clip) {
+    void start(Uri source, String title, VisualizerPreset preset, VideoAspect aspect, AudioClip clip, VideoLayers layers) {
         if (state != State.IDLE) return;
         String fileName = title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         int extension = fileName.lastIndexOf('.');
@@ -108,7 +108,7 @@ final class VideoExport {
                         public void onCompleted(Composition composition, ExportResult completed) {
                             transformer = null;
                             try {
-                                render(preset, aspect, timeline.finish());
+                                render(preset, aspect, timeline.finish(), layers);
                             } catch (IOException | RuntimeException error) {
                                 fail("Visualisasi tidak dapat disiapkan.", error);
                             }
@@ -122,7 +122,7 @@ final class VideoExport {
         }
     }
 
-    private void render(VisualizerPreset preset, VideoAspect aspect, long durationMs) throws IOException {
+    private void render(VisualizerPreset preset, VideoAspect aspect, long durationMs, VideoLayers layers) throws IOException {
         Bitmap base = Bitmap.createBitmap(aspect.width, aspect.height, Bitmap.Config.ARGB_8888);
         base.eraseColor(VisualizerPreset.BACKGROUND_END[preset.background]);
         try (FileOutputStream output = new FileOutputStream(background)) {
@@ -138,7 +138,7 @@ final class VideoExport {
                 .setImageDurationMs(durationMs).build())
                 .setFrameRate(ExportTimeline.FPS)
                 .setEffects(new Effects(Collections.emptyList(), Collections.singletonList(
-                        new OverlayEffect(Collections.singletonList(new TimelineOverlay(timeline, preset, aspect))))))
+                        new OverlayEffect(Collections.singletonList(new TimelineOverlay(timeline, preset, aspect, layers))))))
                 .build();
         EditedMediaItem soundtrack = new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audio)))
                 .setRemoveVideo(true)
@@ -271,13 +271,15 @@ final class VideoExport {
         private final ExportTimeline timeline;
         private final VisualizerPreset preset;
         private final float[] values;
+        private final VideoLayers layers;
         private final Bitmap bitmap;
         private final Canvas canvas;
         private final VisualizerRenderer renderer = new VisualizerRenderer();
 
-        TimelineOverlay(ExportTimeline timeline, VisualizerPreset preset, VideoAspect aspect) {
+        TimelineOverlay(ExportTimeline timeline, VisualizerPreset preset, VideoAspect aspect, VideoLayers layers) {
             this.timeline = timeline;
             this.preset = preset;
+            this.layers = layers;
             values = new float[timeline.valueCount()];
             bitmap = Bitmap.createBitmap(aspect.width, aspect.height, Bitmap.Config.ARGB_8888);
             canvas = new Canvas(bitmap);
@@ -290,7 +292,7 @@ final class VideoExport {
             } catch (IOException error) {
                 throw new VideoFrameProcessingException(error);
             }
-            renderer.draw(canvas, bitmap.getWidth(), bitmap.getHeight(), preset, values);
+            renderer.draw(canvas, bitmap.getWidth(), bitmap.getHeight(), preset, values, layers);
             return bitmap;
         }
 

@@ -88,7 +88,7 @@ final class VideoExport {
         String fileName = title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         int extension = fileName.lastIndexOf('.');
         if (extension > 0) fileName = fileName.substring(0, extension);
-        name = (fileName.isEmpty() ? "Resonansi" : fileName) + " - Resonansi.mp4";
+        name = (fileName.isEmpty() ? "Shyntax Resonansi" : fileName) + " - Shyntax Resonansi.mp4";
         try {
             directory = new File(context.getCacheDir(), "export-" + UUID.randomUUID());
             if (!directory.mkdir()) throw new IOException("Unable to create export directory");

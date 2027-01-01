@@ -1,37 +1,36 @@
-# Neon Studio — Audio Visualizer
+# Resonansi
 
-> **Coba langsung:** [https://pedjoeangsolo.github.io/visualizer/](https://pedjoeangsolo.github.io/visualizer/)
+Aplikasi Android untuk memutar audio lokal dan mengekspor video visualizer yang mengikuti audio. Proyek ini terinspirasi oleh [Avee Open Player 1.0.34](https://github.com/Azy-Kun/AveeOpenPlayer_1.0.34) dan menggunakan implementasi serta antarmuka baru.
 
-Buka tautan di atas untuk mencoba Neon Studio langsung melalui browser—tidak perlu mengunduh atau memasang aplikasi.
+## Mulai
 
-Aplikasi audio visualizer berbasis browser untuk Android dan Windows 11.
+1. Instal APK debug pada perangkat Android 6.0 atau lebih baru.
+2. Tekan **+ Audio**, lalu pilih satu atau beberapa file dari pemilih file Android.
+3. Gunakan kontrol untuk menjeda, mencari posisi, berpindah trek, mengacak, atau mengulang.
+4. Ketuk trek dalam **Antrean** untuk memutarnya. Ketuk **×** untuk menghapusnya dari antrean.
 
-## Fitur
-- Pemutar audio lokal melalui browser.
-- Visualizer Neon Fusion, Circular, Equalizer, dan Waveform.
-- Pengaturan warna dan intensitas.
-- Ekspor video MP4 jika codec H.264 tersedia, atau WebM sebagai alternatif.
-- Pilihan 720p, 1080p, 1440p; 24, 30, 60, 90 FPS; bitrate 4–20 Mbps.
-- Pemeriksaan dukungan codec browser dan peringatan performa.
+Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan izin yang persisten. Pemutaran berhenti sementara saat aplikasi masuk ke latar belakang.
 
-## Menjalankan
-1. Buka **[Neon Studio](https://pedjoeangsolo.github.io/visualizer/)**.
-2. Pilih file audio dari perangkat.
-3. Tekan Play.
-4. Atur visual dan pengaturan ekspor.
-5. Tekan **Mulai ekspor**, lalu **STOP & SIMPAN**.
+## Preset visualizer
 
-## Preset YouTube
-Default: 1920×1080 (16:9), 60 FPS, MP4, 8 Mbps. Browser yang tidak mendukung MP4 akan menampilkan peringatan; pilih WebM, jangan sekadar mengganti ekstensi file.
+Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, atau **Orbit**. Atur warna visualizer, latar, dan sensitivitas sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.
 
-## Catatan kompatibilitas
-- Format audio yang bisa diputar bergantung pada codec browser/perangkat. MP3/WAV umumnya paling kompatibel; FLAC/M4A/AAC bisa berbeda menurut browser.
-- Dukungan MP4/MediaRecorder berbeda antar browser. Aplikasi mengecek MIME codec sebelum mengaktifkan ekspor.
-- 1080p60 adalah target, bukan jaminan. Jika ekspor tersendat atau perangkat panas, turunkan ke 720p30.
-- Untuk Windows 11 gunakan Chrome atau Edge terbaru. Di Android, tetap buka tab selama ekspor dan jangan kunci layar.
+## Ekspor MP4
 
-## GitHub Pages
-Situs dipublikasikan melalui GitHub Pages dari branch `main` dan folder `/(root)`.
+1. Terapkan preset yang ingin digunakan.
+2. Tekan **Ekspor MP4**, pilih salah satu audio dari antrean, lalu tekan **Mulai ekspor**.
+3. Setelah proses selesai, tekan **Simpan MP4** dan pilih lokasi penyimpanan.
 
-**Website:** https://pedjoeangsolo.github.io/visualizer/
-**Repository:** https://github.com/PedjoeangSolo/visualizer
+Resonansi memproses seluruh audio yang dipilih dan membuat MP4 1280 × 720, 30 fps, dengan video H.264 dan audio AAC. Proses menggunakan encoder perangkat dan penyimpanan sementara. Biarkan aplikasi tetap terbuka saat ekspor berlangsung.
+
+## Pengembangan
+
+Buka folder proyek di Android Studio dengan Android SDK Platform 35, Build Tools 35.0.0, dan JDK 17 atau 21.
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+APK debug tersedia di `app/build/outputs/apk/debug/app-debug.apk`.
+
+`VisualizerRenderer` menggambar preset yang sama untuk pratinjau dan ekspor. `ExportTimeline` merekam data visual pada interval frame video dari PCM. `VideoExport` mengatur analisis audio, pembuatan MP4 melalui Media3 Transformer, dan penyimpanan melalui pemilih file Android.

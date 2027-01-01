@@ -84,6 +84,8 @@ public final class PlayerActivity extends Activity {
     private TextView presetInfo;
     private VideoExport videoExport;
     private ExportSetup exportSetup;
+    private ExportDraft.Store draftStore;
+    private ExportDraft draft;
     private Button export;
     private Button cancelExport;
     private TextView exportStatus;
@@ -101,6 +103,8 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        draftStore = new ExportDraft.Store(this);
+        draft = draftStore.load();
         store = new QueueStore(this);
         tracks = store.restoreTracks();
         presets = new PresetStore(this);
@@ -603,27 +607,43 @@ public final class PlayerActivity extends Activity {
     }
 
     private void chooseExportTrack() {
-        if (tracks.isEmpty()) return;
+        if (tracks.isEmpty()) {
+            if (draft != null) configureExport(draft.track, draft);
+            return;
+        }
         List<QueueStore.Track> candidates = new ArrayList<>(tracks);
         String[] names = new String[candidates.size()];
         for (int i = 0; i < names.length; i++) names[i] = candidates.get(i).title;
         int current = Math.max(0, Math.min(names.length - 1, player.getCurrentMediaItemIndex()));
         int[] selected = {current};
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder chooser = new AlertDialog.Builder(this)
                 .setTitle(R.string.export_track)
                 .setSingleChoiceItems(names, current, (dialog, index) -> selected[0] = index)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.export_continue, (dialog, button) ->
-                        configureExport(candidates.get(selected[0]))).show();
+                        configureExport(candidates.get(selected[0]), null));
+        if (draft != null) chooser.setNeutralButton(R.string.resume_draft,
+                (dialog, button) -> configureExport(draft.track, draft));
+        chooser.show();
     }
 
-    private void configureExport(QueueStore.Track track) {
+    private void configureExport(QueueStore.Track track, ExportDraft restored) {
         player.pause();
-        VisualizerPreset activePreset = preset;
+        VisualizerPreset activePreset = restored == null ? preset : restored.preset;
         exportSetup = new ExportSetup(this, track, activePreset,
-                (aspect, clip, layers) -> videoExport.start(track.uri, track.title, activePreset, aspect, clip, layers),
-                this::openCoverFile, () -> exportSetup = null);
+                (aspect, clip, layers, quality) ->
+                        videoExport.start(track.uri, track.title, activePreset, aspect, clip, layers, quality),
+                this::openCoverFile, () -> exportSetup = null, restored, this::saveDraft);
         exportSetup.show();
+    }
+
+    private void saveDraft(ExportDraft updated) {
+        try {
+            draftStore.save(updated);
+            draft = updated;
+        } catch (IOException error) {
+            Toast.makeText(this, R.string.draft_save_error, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openCoverFile() {
@@ -659,7 +679,7 @@ public final class PlayerActivity extends Activity {
         boolean ready = state == VideoExport.State.READY;
         boolean saving = state == VideoExport.State.SAVING;
         export.setText(ready ? R.string.export_save : R.string.export_button);
-        enable(export, ready || (idle && !tracks.isEmpty()));
+        enable(export, ready || (idle && (!tracks.isEmpty() || draft != null)));
         cancelExport.setText(ready ? R.string.export_discard : R.string.export_cancel);
         cancelExport.setVisibility(idle || saving ? View.GONE : View.VISIBLE);
         updateExportStatus();
@@ -814,7 +834,7 @@ public final class PlayerActivity extends Activity {
     private void removeTrack(int index) {
         QueueStore.Track removed = tracks.remove(index);
         player.removeMediaItem(index);
-        if (removed.persistent) {
+        if (removed.persistent && (draft == null || !draft.track.uri.equals(removed.uri))) {
             try {
                 getContentResolver().releasePersistableUriPermission(removed.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (SecurityException ignored) {

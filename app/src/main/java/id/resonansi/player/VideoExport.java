@@ -83,7 +83,7 @@ final class VideoExport {
         return name;
     }
 
-    void start(Uri source, String title, VisualizerPreset preset, VideoAspect aspect, AudioClip clip, VideoLayers layers) {
+    void start(Uri source, String title, VisualizerPreset preset, VideoAspect aspect, AudioClip clip, VideoLayers layers, ExportQuality quality) {
         if (state != State.IDLE) return;
         String fileName = title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         int extension = fileName.lastIndexOf('.');
@@ -108,7 +108,7 @@ final class VideoExport {
                         public void onCompleted(Composition composition, ExportResult completed) {
                             transformer = null;
                             try {
-                                render(preset, aspect, timeline.finish(), layers);
+                                render(preset, aspect, timeline.finish(), layers, quality);
                             } catch (IOException | RuntimeException error) {
                                 fail("Visualisasi tidak dapat disiapkan.", error);
                             }
@@ -122,8 +122,8 @@ final class VideoExport {
         }
     }
 
-    private void render(VisualizerPreset preset, VideoAspect aspect, long durationMs, VideoLayers layers) throws IOException {
-        Bitmap base = Bitmap.createBitmap(aspect.width, aspect.height, Bitmap.Config.ARGB_8888);
+    private void render(VisualizerPreset preset, VideoAspect aspect, long durationMs, VideoLayers layers, ExportQuality quality) throws IOException {
+        Bitmap base = Bitmap.createBitmap(quality.pixels(aspect.width), quality.pixels(aspect.height), Bitmap.Config.ARGB_8888);
         base.eraseColor(VisualizerPreset.BACKGROUND_END[preset.background]);
         try (FileOutputStream output = new FileOutputStream(background)) {
             if (!base.compress(Bitmap.CompressFormat.PNG, 100, output)) {
@@ -138,7 +138,7 @@ final class VideoExport {
                 .setImageDurationMs(durationMs).build())
                 .setFrameRate(ExportTimeline.FPS)
                 .setEffects(new Effects(Collections.emptyList(), Collections.singletonList(
-                        new OverlayEffect(Collections.singletonList(new TimelineOverlay(timeline, preset, aspect, layers))))))
+                        new OverlayEffect(Collections.singletonList(new TimelineOverlay(timeline, preset, aspect, layers, quality))))))
                 .build();
         EditedMediaItem soundtrack = new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audio)))
                 .setRemoveVideo(true)
@@ -149,6 +149,9 @@ final class VideoExport {
                 .setTransmuxAudio(true)
                 .build();
         transformer = transformerBuilder().setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setEncoderFactory(new androidx.media3.transformer.DefaultEncoderFactory.Builder(context)
+                        .setRequestedVideoEncoderSettings(new androidx.media3.transformer.VideoEncoderSettings.Builder()
+                                .setBitrate(quality.videoBitrate).build()).build())
                 .addListener(new Transformer.Listener() {
                     @Override
                     public void onCompleted(Composition composition, ExportResult completed) {
@@ -276,12 +279,12 @@ final class VideoExport {
         private final Canvas canvas;
         private final VisualizerRenderer renderer = new VisualizerRenderer();
 
-        TimelineOverlay(ExportTimeline timeline, VisualizerPreset preset, VideoAspect aspect, VideoLayers layers) {
+        TimelineOverlay(ExportTimeline timeline, VisualizerPreset preset, VideoAspect aspect, VideoLayers layers, ExportQuality quality) {
             this.timeline = timeline;
             this.preset = preset;
             this.layers = layers;
             values = new float[timeline.valueCount()];
-            bitmap = Bitmap.createBitmap(aspect.width, aspect.height, Bitmap.Config.ARGB_8888);
+            bitmap = Bitmap.createBitmap(quality.pixels(aspect.width), quality.pixels(aspect.height), Bitmap.Config.ARGB_8888);
             canvas = new Canvas(bitmap);
         }
 

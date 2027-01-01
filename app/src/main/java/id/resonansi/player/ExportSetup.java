@@ -22,14 +22,23 @@ import java.util.Locale;
 
 @UnstableApi
 final class ExportSetup {
+    interface DraftListener {
+        void accept(ExportDraft draft);
+    }
+
     interface Listener {
-        void export(VideoAspect aspect, AudioClip clip, VideoLayers layers);
+        void export(VideoAspect aspect, AudioClip clip, VideoLayers layers, ExportQuality quality);
     }
 
     private final ExoPlayer player;
     private final MediaItem source;
     private final VisualizerView preview;
     private final TextView dimensions;
+    private final QueueStore.Track track;
+    private final VisualizerPreset preset;
+    private final ExportDraft restored;
+    private final DraftListener saveDraft;
+    private ExportQuality quality = ExportQuality.HD;
     private final TextView hint;
     private final TextView startLabel;
     private final TextView endLabel;
@@ -44,12 +53,22 @@ final class ExportSetup {
     private VideoLayers layers = VideoLayers.EMPTY;
     private LayerEditor layerEditor;
     private long durationMs;
+    private long sourceDurationMs;
     private boolean loaded;
     private boolean prepareClip = true;
 
     ExportSetup(Activity activity, QueueStore.Track track, VisualizerPreset preset, Listener listener,
-            Runnable pickCover, Runnable dismissed) {
+            Runnable pickCover, Runnable dismissed, ExportDraft restored, DraftListener saveDraft) {
         this.activity = activity;
+        this.track = track;
+        this.preset = preset;
+        this.restored = restored;
+        this.saveDraft = saveDraft;
+        if (restored != null) {
+            aspect = restored.aspect;
+            quality = restored.quality;
+            layers = restored.layers;
+        }
         source = track.mediaItem();
         PcmWindow pcm = new PcmWindow();
         player = AudioGraph.create(activity, pcm);
@@ -61,6 +80,7 @@ final class ExportSetup {
 
         preview = new VisualizerView(activity, pcm);
         preview.configure(preset);
+        preview.setLayers(layers);
         form.addView(preview, new LinearLayout.LayoutParams(-1, dp(218)));
 
         RadioGroup ratios = new RadioGroup(activity);
@@ -69,13 +89,28 @@ final class ExportSetup {
             RadioButton button = new RadioButton(activity);
             button.setId(View.generateViewId());
             button.setText(choice.label);
-            button.setOnClickListener(view -> showAspect(choice));
+            button.setOnClickListener(view -> { showAspect(choice); persist(); });
             ratios.addView(button, new RadioGroup.LayoutParams(0, dp(48), 1));
             if (choice == aspect) ratios.check(button.getId());
         }
         form.addView(ratios);
         dimensions = text(form);
         showAspect(aspect);
+        RadioGroup resolutions = new RadioGroup(activity);
+        resolutions.setOrientation(RadioGroup.HORIZONTAL);
+        for (ExportQuality option : ExportQuality.values()) {
+            RadioButton button = new RadioButton(activity);
+            button.setId(View.generateViewId());
+            button.setText(option.label);
+            button.setOnClickListener(view -> {
+                quality = option;
+                updateEstimate();
+                persist();
+            });
+            resolutions.addView(button, new RadioGroup.LayoutParams(0, dp(48), 1));
+            if (option == quality) resolutions.check(button.getId());
+        }
+        form.addView(resolutions);
 
         Button editLayers = new Button(activity);
         editLayers.setAllCaps(false);
@@ -88,6 +123,7 @@ final class ExportSetup {
                     updated -> {
                         layers = updated;
                         preview.setLayers(updated);
+                        persist();
                     }, () -> layerEditor = null);
             layerEditor.setPlaying(player.isPlaying());
             layerEditor.show();
@@ -116,7 +152,7 @@ final class ExportSetup {
                 .setTitle(track.title)
                 .setView(scroller)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.export_start, (view, button) -> listener.export(aspect, selectedClip(), layers))
+                .setPositiveButton(R.string.export_start, (view, button) -> listener.export(aspect, selectedClip(), layers, quality))
                 .create();
         dialog.setOnDismissListener(view -> {
             if (layerEditor != null) layerEditor.dismiss();
@@ -130,18 +166,27 @@ final class ExportSetup {
                 if (!loaded && player.getPlaybackState() == Player.STATE_READY) {
                     loaded = true;
                     long duration = player.getDuration();
+                    sourceDurationMs = duration;
                     if (duration > 0 && player.isCurrentMediaItemSeekable()) {
                         durationMs = duration;
                         int ticks = (int) Math.min(durationMs, 20_000);
                         start.setMax(ticks);
                         end.setMax(ticks);
                         end.setProgress(ticks);
+                        if (restored != null && restored.to > restored.from) {
+                            int last = (int) Math.round(ticks * Math.min(1, restored.to / (double) duration));
+                            int first = (int) Math.round(ticks * Math.min(1, restored.from / (double) duration));
+                            end.setProgress(Math.max(1, last));
+                            start.setProgress(Math.min(end.getProgress() - 1, first));
+                        }
                         hint.setText(R.string.export_clip_instruction);
                         setTrimVisible(true);
                         showRange();
                     } else {
                         hint.setText(R.string.export_clip_full_only);
                     }
+                    updateEstimate();
+                    persist();
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                 }
                 preview.setPlaying(player.isPlaying());
@@ -177,7 +222,7 @@ final class ExportSetup {
     private void showAspect(VideoAspect choice) {
         aspect = choice;
         preview.setAspect(choice);
-        dimensions.setText(activity.getString(R.string.export_resolution, choice.width, choice.height));
+        updateEstimate();
     }
 
     private SeekBar.OnSeekBarChangeListener rangeChange(boolean movingStart) {
@@ -194,6 +239,7 @@ final class ExportSetup {
                 prepareClip = true;
                 hint.setText(R.string.export_clip_instruction);
                 showRange();
+                persist();
             }
 
             @Override
@@ -221,6 +267,26 @@ final class ExportSetup {
         length.setText(activity.getString(R.string.export_clip_length, time(to - from)));
         start.setContentDescription(startLabel.getText());
         end.setContentDescription(endLabel.getText());
+        updateEstimate();
+    }
+
+    private void persist() {
+        if (!loaded) {
+            if (restored != null) saveDraft.accept(new ExportDraft(track, preset, aspect, quality,
+                    restored.from, restored.to, layers));
+            return;
+        }
+        saveDraft.accept(new ExportDraft(track, preset, aspect, quality,
+                durationMs > 0 ? position(start) : 0, durationMs > 0 ? position(end) : 0, layers));
+    }
+
+    private void updateEstimate() {
+        long lengthMs = durationMs > 0 ? position(end) - position(start) : sourceDurationMs;
+        String resolution = activity.getString(R.string.export_resolution, quality.pixels(aspect.width),
+                quality.pixels(aspect.height));
+        dimensions.setText(lengthMs > 0
+                ? activity.getString(R.string.export_estimate, resolution,
+                        quality.estimatedMegabytes(lengthMs)) : resolution);
     }
 
     private static String time(long milliseconds) {

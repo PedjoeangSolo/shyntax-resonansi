@@ -41,20 +41,20 @@ public class VideoExportTest {
 
     @Test
     public void exportsPortraitFromWav() throws Exception {
-        verifyExport(VideoAspect.PORTRAIT, "wav");
+        verifyExport(VideoAspect.PORTRAIT, "wav", ExportQuality.HD);
     }
 
     @Test
     public void exportsSquareFromMp3() throws Exception {
-        verifyExport(VideoAspect.SQUARE, "mp3");
+        verifyExport(VideoAspect.SQUARE, "mp3", ExportQuality.FULL_HD);
     }
 
     @Test
     public void exportsLandscapeFromM4a() throws Exception {
-        verifyExport(VideoAspect.LANDSCAPE, "m4a");
+        verifyExport(VideoAspect.LANDSCAPE, "m4a", ExportQuality.FULL_HD);
     }
 
-    private static void verifyExport(VideoAspect aspect, String extension) throws Exception {
+    private static void verifyExport(VideoAspect aspect, String extension, ExportQuality quality) throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Context context = instrumentation.getTargetContext();
         File directory = new File(context.getCacheDir(), "export-test");
@@ -76,15 +76,29 @@ public class VideoExportTest {
         VideoLayers layers = new VideoLayers(cover, "RESONANSI",
                 new VideoLayers.Placement(30, 53, 30, 40), new VideoLayers.Placement(62, 22, 9, 20));
         try {
-            export(instrumentation, context, source, output, aspect, layers);
-            verifyTracks(output, aspect);
+            VisualizerPreset preset = new VisualizerPreset("Uji", VisualizerPreset.SPECTRUM, 2, 1, 150);
+            new ExportDraft.Store(context).save(new ExportDraft(
+                    new QueueStore.Track(Uri.fromFile(source), source.getName(), true), preset,
+                    aspect, quality, CLIP_START_MS, CLIP_END_MS, layers));
+            ExportDraft reopened = new ExportDraft.Store(context).load();
+            assertNotNull(reopened);
+            assertEquals(Uri.fromFile(source), reopened.track.uri);
+            assertEquals(aspect, reopened.aspect);
+            assertEquals(quality, reopened.quality);
+            assertEquals(CLIP_START_MS, reopened.from);
+            assertEquals(CLIP_END_MS, reopened.to);
+            assertEquals(preset.name, reopened.preset.name);
+            assertEquals(layers.title, reopened.layers.title);
+            assertEquals(Color.MAGENTA, reopened.layers.cover.getPixel(0, 0));
+            export(instrumentation, context, output, reopened);
+            verifyTracks(output, aspect, quality);
+            reopened.layers.cover.recycle();
         } finally {
             cover.recycle();
         }
     }
 
-    private static void export(Instrumentation instrumentation, Context context, File source, File output,
-            VideoAspect aspect, VideoLayers layers) throws InterruptedException {
+    private static void export(Instrumentation instrumentation, Context context, File output, ExportDraft draft) throws InterruptedException {
         CountDownLatch saved = new CountDownLatch(1);
         AtomicReference<String> error = new AtomicReference<>();
         AtomicReference<VideoExport> controller = new AtomicReference<>();
@@ -106,19 +120,18 @@ public class VideoExportTest {
                 }
             });
             controller.set(exporter);
-            exporter.start(Uri.fromFile(source), source.getName(),
-                    new VisualizerPreset("Uji", VisualizerPreset.SPECTRUM, 2, 1, 150),
-                    aspect, AudioClip.within(CLIP_START_MS, CLIP_END_MS, SOURCE_MS), layers);
+            exporter.start(draft.track.uri, draft.track.title, draft.preset,
+                    draft.aspect, AudioClip.within(draft.from, draft.to, SOURCE_MS), draft.layers, draft.quality);
         });
         try {
-            assertTrue(aspect.label + ": export did not complete", saved.await(2, TimeUnit.MINUTES));
-            assertNull(aspect.label + ": export failed", error.get());
+            assertTrue(draft.aspect.label + ": export did not complete", saved.await(2, TimeUnit.MINUTES));
+            assertNull(draft.aspect.label + ": export failed", error.get());
         } finally {
             instrumentation.runOnMainSync(() -> controller.get().dispose());
         }
     }
 
-    private static void verifyTracks(File output, VideoAspect aspect) throws Exception {
+    private static void verifyTracks(File output, VideoAspect aspect, ExportQuality quality) throws Exception {
         MediaExtractor media = new MediaExtractor();
         MediaMetadataRetriever metadata = new MediaMetadataRetriever();
         try {
@@ -138,8 +151,8 @@ public class VideoExportTest {
             int height = video.getInteger(MediaFormat.KEY_HEIGHT);
             String rotation = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
             boolean rotated = "90".equals(rotation) || "270".equals(rotation);
-            assertEquals(aspect.label, aspect.width, rotated ? height : width);
-            assertEquals(aspect.label, aspect.height, rotated ? width : height);
+            assertEquals(aspect.label, quality.pixels(aspect.width), rotated ? height : width);
+            assertEquals(aspect.label, quality.pixels(aspect.height), rotated ? width : height);
             long expectedUs = (CLIP_END_MS - CLIP_START_MS) * 1000;
             long audioUs = audio.getLong(MediaFormat.KEY_DURATION);
             long videoUs = video.getLong(MediaFormat.KEY_DURATION);
@@ -147,34 +160,36 @@ public class VideoExportTest {
             assertTrue(aspect.label + ": audio duration " + audioUs, Math.abs(audioUs - expectedUs) <= 80_000);
             assertTrue(aspect.label + ": video duration " + videoUs, Math.abs(videoUs - expectedUs) <= 80_000);
             assertTrue(aspect.label + ": stream duration difference", Math.abs(audioUs - videoUs) <= 80_000);
-            verifyLayers(metadata, aspect, rotated ? Integer.parseInt(rotation) : 0);
+            verifyLayers(metadata, aspect, quality, rotated ? Integer.parseInt(rotation) : 0);
         } finally {
             metadata.release();
             media.release();
         }
     }
 
-    private static void verifyLayers(MediaMetadataRetriever metadata, VideoAspect aspect, int rotation) {
+    private static void verifyLayers(MediaMetadataRetriever metadata, VideoAspect aspect, ExportQuality quality, int rotation) {
+        int frameWidth = quality.pixels(aspect.width);
+        int frameHeight = quality.pixels(aspect.height);
         Bitmap decoded = metadata.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
         assertNotNull(aspect.label + ": could not decode an exported frame", decoded);
         Bitmap preview = decoded;
         try {
-            if (rotation != 0 && decoded.getWidth() == aspect.height && decoded.getHeight() == aspect.width) {
+            if (rotation != 0 && decoded.getWidth() == frameHeight && decoded.getHeight() == frameWidth) {
                 Matrix matrix = new Matrix();
                 matrix.postRotate(rotation);
                 preview = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), matrix, true);
             }
-            assertEquals(aspect.width, preview.getWidth());
-            assertEquals(aspect.height, preview.getHeight());
-            int cover = preview.getPixel(Math.round(aspect.width * .30f), Math.round(aspect.height * .53f));
+            assertEquals(frameWidth, preview.getWidth());
+            assertEquals(frameHeight, preview.getHeight());
+            int cover = preview.getPixel(Math.round(frameWidth * .30f), Math.round(frameHeight * .53f));
             int red = Color.red(cover);
             assertTrue(aspect.label + ": cover placement and alpha, red=" + red,
                     red >= 115 && red <= 205 && Color.blue(cover) >= 115 && Color.green(cover) < 80);
 
             int titlePixels = 0;
             int opaqueTitlePixels = 0;
-            for (int y = aspect.height * 17 / 100; y < aspect.height * 28 / 100; y += 2) {
-                for (int x = aspect.width * 40 / 100; x < aspect.width * 85 / 100; x += 2) {
+            for (int y = frameHeight * 17 / 100; y < frameHeight * 28 / 100; y += 2) {
+                for (int x = frameWidth * 40 / 100; x < frameWidth * 85 / 100; x += 2) {
                     int pixel = preview.getPixel(x, y);
                     int darkest = Math.min(Color.red(pixel), Math.min(Color.green(pixel), Color.blue(pixel)));
                     if (darkest >= 155) titlePixels++;

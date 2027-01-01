@@ -21,10 +21,12 @@ Untuk berbagi, pilih preset yang tersimpan lalu tekan **Bagikan preset**. Androi
 
 1. Terapkan preset yang ingin digunakan.
 2. Tekan **Ekspor MP4**, pilih audio dari antrean, lalu tekan **Lanjut**.
-3. Pilih rasio **9:16** (720 × 1280), **1:1** (720 × 720), atau **16:9** (1280 × 720). Pratinjau menyesuaikan dengan rasio yang dipilih.
+3. Pilih kualitas **720p** atau **1080p**. Perkiraan ukuran berubah saat kualitas atau durasi potongan berubah. Pilih rasio **9:16**, **1:1**, atau **16:9**. Pratinjau menyesuaikan dengan rasio yang dipilih.
 4. Buka **Edit layer** untuk memilih gambar sampul atau menampilkan judul. Pilih layer yang ingin diatur, geser posisinya di pratinjau, lalu sesuaikan ukuran dan transparansi dengan penggeser. Tekan **Terapkan layer** untuk kembali ke pengaturan ekspor.
 5. Geser titik **Mulai** dan **Akhir** untuk memotong audio. Tekan **Putar pratinjau** untuk mendengarkan bagian yang dipilih sambil melihat visualizer.
 6. Tekan **Mulai ekspor**. Setelah video siap, tekan **Simpan MP4** dan pilih lokasi penyimpanan.
+
+Pengaturan ekspor terakhir tersimpan otomatis sebagai satu draf. Buka **Ekspor MP4 → Lanjutkan draf** untuk memulihkan trek, potongan, preset, rasio, resolusi, sampul, judul, dan posisi layer. Perkiraan ukuran berasal dari durasi dan bitrate target; ukuran file dapat berbeda sesuai encoder.
 
 Resonansi memproses bagian audio yang dipilih dan membuat MP4 30 fps, dengan video H.264 dan audio AAC. Proses menggunakan encoder perangkat dan penyimpanan sementara. Biarkan aplikasi tetap terbuka saat ekspor berlangsung.
 

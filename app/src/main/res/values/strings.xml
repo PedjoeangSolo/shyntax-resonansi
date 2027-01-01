@@ -63,4 +63,7 @@
     <string name="layer_apply">Terapkan layer</string>
     <string name="layer_loading_cover">Memuat gambar…</string>
     <string name="layer_invalid_cover">Gambar sampul tidak dapat dibuka.</string>
+    <string name="resume_draft">Lanjutkan draf</string>
+    <string name="draft_save_error">Draf gagal disimpan.</string>
+    <string name="export_estimate">%1$s · Perkiraan %2$.2f MB</string>
 </resources>

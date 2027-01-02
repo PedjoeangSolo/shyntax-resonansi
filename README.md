@@ -13,6 +13,8 @@ Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan 
 
 **Pustaka musik** menampilkan musik di perangkat menurut folder, album, artis, dan genre. Android akan meminta izin akses musik saat pertama kali dibuka.
 
+**Playlist** menyimpan antrean dengan sebuah nama. Playlist bisa diputar (mengganti antrean), ditambahkan ke antrean, atau dihapus.
+
 ## Preset visualizer
 
 Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, **Orbit**, **Pulsar** (sampul bundar yang berdenyut mengikuti bass), **Cermin**, atau **Partikel**. Atur warna visualizer, latar, dan sensitivitas sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.

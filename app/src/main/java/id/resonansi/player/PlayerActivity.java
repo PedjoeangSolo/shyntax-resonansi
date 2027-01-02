@@ -89,6 +89,7 @@ public final class PlayerActivity extends Activity {
     private Button repeat;
     private Button sleepTimer;
     private PresetStore presets;
+    private PlaylistStore playlists;
     private VisualizerPreset preset;
     private TextView presetInfo;
     private VideoExport videoExport;
@@ -120,6 +121,7 @@ public final class PlayerActivity extends Activity {
         store = playback.store;
         tracks = playback.tracks;
         presets = new PresetStore(this);
+        playlists = new PlaylistStore(this);
         preset = presets.active(store.visualStyle(), store.palette());
         videoExport = new VideoExport(this, new VideoExport.Listener() {
             @Override
@@ -359,11 +361,16 @@ public final class PlayerActivity extends Activity {
         exportStatus = label("", 13, SECONDARY, false);
         addWithTop(content, exportStatus, 4);
 
+        LinearLayout collections = row();
         Button library = button("Pustaka musik");
         styleButton(library, false);
         library.setOnClickListener(view -> openLibrary());
-        addWithTop(content, library, 18);
-        library.getLayoutParams().height = dp(48);
+        collections.addView(library, weighted());
+        Button playlist = button("Playlist");
+        styleButton(playlist, false);
+        playlist.setOnClickListener(view -> showPlaylists());
+        collections.addView(playlist, weighted());
+        addWithTop(content, collections, 18);
 
         LinearLayout queueHeader = row();
         queueHeader.addView(label("Antrean", 19, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
@@ -1054,13 +1061,109 @@ public final class PlayerActivity extends Activity {
     private void removeTrack(int index) {
         QueueStore.Track removed = tracks.remove(index);
         player.removeMediaItem(index);
-        if (removed.persistent && (draft == null || !draft.track.uri.equals(removed.uri))) {
-            try {
-                getContentResolver().releasePersistableUriPermission(removed.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-                // The provider may already have revoked access.
-            }
+        releaseAccess(removed);
+        saveQueue();
+        renderQueue();
+        renderPlayback();
+    }
+
+    /** Gives up file access once the queue, the export draft and the playlists no longer need it. */
+    private void releaseAccess(QueueStore.Track removed) {
+        if (!removed.persistent || queuedUris().contains(removed.uri) || playlists.contains(removed.uri)
+                || (draft != null && draft.track.uri.equals(removed.uri))) return;
+        try {
+            getContentResolver().releasePersistableUriPermission(removed.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // Library files have no such grant, or the provider already revoked it.
         }
+    }
+
+    private void showPlaylists() {
+        List<String> names = playlists.names();
+        String[] entries = new String[names.size() + 1];
+        entries[0] = "Simpan antrean sebagai playlist";
+        for (int i = 0; i < names.size(); i++) {
+            entries[i + 1] = names.get(i) + " (" + playlists.tracks(names.get(i)).size() + ")";
+        }
+        new AlertDialog.Builder(this).setTitle("Playlist")
+                .setItems(entries, (dialog, choice) -> {
+                    if (choice == 0) namePlaylist();
+                    else showPlaylistActions(names.get(choice - 1));
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void namePlaylist() {
+        if (tracks.isEmpty()) {
+            Toast.makeText(this, "Antrean masih kosong.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        EditText name = new EditText(this);
+        name.setSingleLine();
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
+        name.setHint("Nama playlist");
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Simpan playlist")
+                .setMessage("Nama yang sama akan mengganti playlist lama.")
+                .setView(name)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Simpan", null)
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String chosen = name.getText().toString().trim();
+            if (chosen.isEmpty()) {
+                name.setError("Masukkan nama playlist");
+                return;
+            }
+            List<QueueStore.Track> replaced = playlists.tracks(chosen);
+            playlists.save(chosen, tracks);
+            for (QueueStore.Track track : replaced) releaseAccess(track);
+            Toast.makeText(this, "Playlist disimpan.", Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
+    }
+
+    private void showPlaylistActions(String name) {
+        String[] actions = {"Putar", "Tambahkan ke antrean", "Hapus playlist"};
+        new AlertDialog.Builder(this).setTitle(name).setItems(actions, (dialog, choice) -> {
+            if (choice == 0) {
+                replaceQueue(playlists.tracks(name));
+            } else if (choice == 1) {
+                Set<Uri> existing = queuedUris();
+                List<QueueStore.Track> added = new ArrayList<>();
+                for (QueueStore.Track track : playlists.tracks(name)) {
+                    if (existing.add(track.uri)) added.add(track);
+                }
+                addTracks(added);
+            } else {
+                new AlertDialog.Builder(this).setMessage("Hapus playlist \u201c" + name + "\u201d?")
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton("Hapus", (confirm, button) -> {
+                            List<QueueStore.Track> removed = playlists.tracks(name);
+                            playlists.delete(name);
+                            for (QueueStore.Track track : removed) releaseAccess(track);
+                        })
+                        .show();
+            }
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void replaceQueue(List<QueueStore.Track> replacement) {
+        if (replacement.isEmpty()) {
+            Toast.makeText(this, "Playlist ini kosong.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<QueueStore.Track> previousTracks = new ArrayList<>(tracks);
+        tracks.clear();
+        tracks.addAll(replacement);
+        List<MediaItem> items = new ArrayList<>(replacement.size());
+        for (QueueStore.Track track : replacement) items.add(track.mediaItem());
+        playbackError = null;
+        player.setMediaItems(items, true);
+        player.prepare();
+        player.play();
+        for (QueueStore.Track track : previousTracks) releaseAccess(track);
         saveQueue();
         renderQueue();
         renderPlayback();

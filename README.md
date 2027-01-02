@@ -11,6 +11,8 @@ Aplikasi Android untuk memutar audio lokal dan mengekspor video visualizer yang 
 
 Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan izin yang persisten. Pemutaran tetap berjalan di latar belakang, dengan kontrol di notifikasi, layar kunci, dan headset. **Timer tidur** menjeda pemutaran setelah 15, 30, atau 60 menit. **Equalizer** mengatur suara pemutaran dengan equalizer bawaan perangkat; pengaturannya tersimpan dan tidak diterapkan pada MP4 yang diekspor.
 
+**Pustaka musik** menampilkan musik di perangkat menurut folder, album, artis, dan genre. Android akan meminta izin akses musik saat pertama kali dibuka.
+
 ## Preset visualizer
 
 Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, **Orbit**, **Pulsar** (sampul bundar yang berdenyut mengikuti bass), **Cermin**, atau **Partikel**. Atur warna visualizer, latar, dan sensitivitas sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.

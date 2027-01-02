@@ -1,9 +1,11 @@
 package id.resonansi.player;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -18,6 +20,7 @@ import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.text.InputFilter;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -55,6 +58,8 @@ public final class PlayerActivity extends Activity {
     private static final int SAVE_VIDEO = 41;
     private static final int PICK_COVER = 42;
     private static final int IMPORT_PRESET = 43;
+    private static final int LIBRARY_ACCESS = 44;
+    private static final int QUEUE_ROWS = 60;
     private static final int BACKGROUND = 0xff0d131b;
     private static final int PANEL = 0xff15212d;
     private static final int BORDER = 0xff283a4b;
@@ -353,6 +358,12 @@ public final class PlayerActivity extends Activity {
         addWithTop(content, exportRow, 9);
         exportStatus = label("", 13, SECONDARY, false);
         addWithTop(content, exportStatus, 4);
+
+        Button library = button("Pustaka musik");
+        styleButton(library, false);
+        library.setOnClickListener(view -> openLibrary());
+        addWithTop(content, library, 18);
+        library.getLayoutParams().height = dp(48);
 
         LinearLayout queueHeader = row();
         queueHeader.addView(label("Antrean", 19, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
@@ -803,7 +814,16 @@ public final class PlayerActivity extends Activity {
             return;
         }
         int active = player.getCurrentMediaItemIndex();
-        for (int i = 0; i < tracks.size(); i++) {
+        // Building a view per track is slow for a whole library, so show the part around the current one.
+        int first = Math.max(0, Math.min(active - QUEUE_ROWS / 2, tracks.size() - QUEUE_ROWS));
+        int last = Math.min(tracks.size(), first + QUEUE_ROWS);
+        if (tracks.size() > QUEUE_ROWS) {
+            Button all = button("Lihat semua antrean");
+            styleButton(all, false);
+            all.setOnClickListener(view -> showWholeQueue());
+            queue.addView(all, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
+        for (int i = first; i < last; i++) {
             final int index = i;
             QueueStore.Track track = tracks.get(i);
             LinearLayout entry = row();
@@ -815,13 +835,7 @@ public final class PlayerActivity extends Activity {
             select.setPadding(dp(14), dp(8), dp(8), dp(8));
             select.setMinimumHeight(dp(52));
             select.setSelected(i == active);
-            select.setOnClickListener(view -> {
-                playbackError = null;
-                player.seekToDefaultPosition(index);
-                if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
-                player.play();
-                saveQueue();
-            });
+            select.setOnClickListener(view -> playTrack(index));
             entry.addView(select, new LinearLayout.LayoutParams(0, -2, 1));
             Button remove = button("×");
             remove.setTextSize(22);
@@ -829,7 +843,7 @@ public final class PlayerActivity extends Activity {
             remove.setBackground(touchSurface(PANEL, 0, 14));
             remove.setOnClickListener(view -> removeTrack(index));
             entry.addView(remove, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            addWithTop(queue, entry, i == 0 ? 0 : 6);
+            addWithTop(queue, entry, queue.getChildCount() == 0 ? 0 : 6);
         }
     }
 
@@ -869,24 +883,35 @@ public final class PlayerActivity extends Activity {
             for (int i = 0; i < clip.getItemCount(); i++) selected.add(clip.getItemAt(i).getUri());
         }
         if (data.getData() != null) selected.add(data.getData());
-        Set<Uri> existing = new LinkedHashSet<>();
-        for (QueueStore.Track track : tracks) existing.add(track.uri);
-        List<MediaItem> added = new ArrayList<>();
-        boolean start = tracks.isEmpty();
+        Set<Uri> existing = queuedUris();
+        List<QueueStore.Track> added = new ArrayList<>();
         boolean temporary = false;
         for (Uri uri : selected) {
             if (uri == null || !existing.add(uri)) continue;
             boolean persistent = retainAccess(uri);
             temporary |= !persistent;
-            QueueStore.Track track = new QueueStore.Track(uri, displayName(uri), persistent);
-            tracks.add(track);
-            added.add(track.mediaItem());
+            added.add(new QueueStore.Track(uri, displayName(uri), persistent));
         }
+        addTracks(added);
+        if (temporary) Toast.makeText(this, "Beberapa file hanya dapat diputar pada sesi ini.", Toast.LENGTH_LONG).show();
+    }
+
+    private Set<Uri> queuedUris() {
+        Set<Uri> queued = new LinkedHashSet<>();
+        for (QueueStore.Track track : tracks) queued.add(track.uri);
+        return queued;
+    }
+
+    private void addTracks(List<QueueStore.Track> added) {
         if (added.isEmpty()) {
             Toast.makeText(this, "Tidak ada file baru untuk ditambahkan.", Toast.LENGTH_SHORT).show();
             return;
         }
-        player.addMediaItems(added);
+        boolean start = tracks.isEmpty();
+        List<MediaItem> items = new ArrayList<>(added.size());
+        for (QueueStore.Track track : added) items.add(track.mediaItem());
+        tracks.addAll(added);
+        player.addMediaItems(items);
         if (start) {
             player.prepare();
             player.play();
@@ -894,7 +919,114 @@ public final class PlayerActivity extends Activity {
         saveQueue();
         renderQueue();
         renderPlayback();
-        if (temporary) Toast.makeText(this, "Beberapa file hanya dapat diputar pada sesi ini.", Toast.LENGTH_LONG).show();
+    }
+
+    private void playTrack(int index) {
+        playbackError = null;
+        player.seekToDefaultPosition(index);
+        if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
+        player.play();
+        saveQueue();
+    }
+
+    private void showWholeQueue() {
+        String[] names = new String[tracks.size()];
+        for (int i = 0; i < names.length; i++) names[i] = tracks.get(i).title;
+        new AlertDialog.Builder(this).setTitle("Antrean")
+                .setItems(names, (dialog, index) -> {
+                    if (index < tracks.size()) playTrack(index);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private static String libraryPermission() {
+        return Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private void openLibrary() {
+        if (checkSelfPermission(libraryPermission()) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{libraryPermission()}, LIBRARY_ACCESS);
+            return;
+        }
+        Toast.makeText(this, "Membaca pustaka musik…", Toast.LENGTH_SHORT).show();
+        presetFiles.execute(() -> {
+            List<MusicLibrary.Song> songs;
+            try {
+                songs = MusicLibrary.load(this);
+            } catch (RuntimeException error) {
+                Log.w("ResonansiLibrary", "Unable to read the music library", error);
+                songs = null;
+            }
+            List<MusicLibrary.Song> loaded = songs;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (loaded == null || loaded.isEmpty()) {
+                    Toast.makeText(this, loaded == null ? "Pustaka musik tidak dapat dibaca."
+                            : "Belum ada musik di perangkat ini.", Toast.LENGTH_LONG).show();
+                } else {
+                    showCategories(loaded);
+                }
+            });
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != LIBRARY_ACCESS) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) openLibrary();
+        else Toast.makeText(this, "Izinkan akses musik di Pengaturan, atau gunakan + Audio.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private void showCategories(List<MusicLibrary.Song> songs) {
+        String[] categories = {"Folder", "Album", "Artis", "Genre", "Semua lagu"};
+        new AlertDialog.Builder(this).setTitle("Pustaka musik")
+                .setItems(categories, (dialog, choice) -> {
+                    if (choice == categories.length - 1) showSongs("Semua lagu", songs);
+                    else showGroups(categories[choice], MusicLibrary.group(songs, choice));
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showGroups(String title, List<MusicLibrary.Group> groups) {
+        String[] names = new String[groups.size()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = groups.get(i).name + " (" + groups.get(i).songs.size() + ")";
+        }
+        new AlertDialog.Builder(this).setTitle(title)
+                .setItems(names, (dialog, choice) ->
+                        showSongs(groups.get(choice).name, groups.get(choice).songs))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showSongs(String title, List<MusicLibrary.Song> songs) {
+        String[] names = new String[songs.size()];
+        for (int i = 0; i < names.length; i++) names[i] = songs.get(i).title + " · " + songs.get(i).artist;
+        boolean[] chosen = new boolean[songs.size()];
+        new AlertDialog.Builder(this).setTitle(title)
+                .setMultiChoiceItems(names, chosen, (dialog, index, checked) -> chosen[index] = checked)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton("Tambah semua", (dialog, button) -> addSongs(songs, null))
+                .setPositiveButton("Tambah terpilih", (dialog, button) -> addSongs(songs, chosen))
+                .show();
+    }
+
+    /** Library files stay readable through the media permission, so they are kept in the saved queue. */
+    private void addSongs(List<MusicLibrary.Song> songs, boolean[] chosen) {
+        Set<Uri> existing = queuedUris();
+        List<QueueStore.Track> added = new ArrayList<>();
+        for (int i = 0; i < songs.size(); i++) {
+            MusicLibrary.Song song = songs.get(i);
+            if ((chosen == null || chosen[i]) && existing.add(song.uri())) {
+                added.add(new QueueStore.Track(song.uri(), song.title, true));
+            }
+        }
+        addTracks(added);
     }
 
     private boolean retainAccess(Uri uri) {

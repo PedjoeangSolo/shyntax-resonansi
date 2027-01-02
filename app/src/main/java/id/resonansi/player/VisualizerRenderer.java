@@ -265,6 +265,11 @@ final class VisualizerRenderer {
         canvas.drawRect(left, base + 2, left + span, base + 4, paint);
     }
 
+    void setTrackMetadata(AudioMetadata metadata) {
+        if (metadata == null) vizRenderer.setTrackMetadata("", "", null);
+        else vizRenderer.setTrackMetadata(metadata.title, metadata.artist, metadata.cover);
+    }
+
     void release() {
         vizRenderer.release();
     }

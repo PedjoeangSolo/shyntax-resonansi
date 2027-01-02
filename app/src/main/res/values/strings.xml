@@ -81,5 +81,13 @@
     <string name="viz_layer_strength">Intensitas %1$d%%</string>
     <string name="viz_layer_scale">Skala %1$d%%</string>
     <string name="viz_layer_beat">Reaksi beat %1$d%%</string>
-    <string name="viz_layer_text">Teks ({Title}, {TimeCurrent})</string>
+    <string name="viz_layer_text">Teks ({Title}, {Artist}, {TimeCurrent})</string>
+    <string name="viz_layer_pos_x">Posisi X %1$d%%</string>
+    <string name="viz_layer_pos_y">Posisi Y %1$d%%</string>
+    <string name="viz_layer_rotation">Rotasi %1$d°</string>
+    <string name="eq_title">Equalizer</string>
+    <string name="eq_button">Atur EQ</string>
+    <string name="eq_enable">Aktifkan Equalizer</string>
+    <string name="eq_preset">Preset EQ</string>
+    <string name="eq_bass">Bass Boost %1$d%%</string>
 </resources>

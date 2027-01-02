@@ -86,6 +86,10 @@ public final class PlayerActivity extends Activity {
     private PresetStore presets;
     private VisualizerPreset preset;
     private TextView presetInfo;
+    private AudioEq audioEq;
+    private TextView eqInfo;
+    private AudioMetadata currentMetadata;
+    private String loadedMetadataUri;
     private VideoExport videoExport;
     private ExportSetup exportSetup;
     private ExportDraft.Store draftStore;
@@ -124,9 +128,11 @@ public final class PlayerActivity extends Activity {
                 Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
+        audioEq = new AudioEq(this);
         player = AudioGraph.create(this, pcm);
         player.setRepeatMode(store.repeatMode());
         player.setShuffleModeEnabled(store.shuffle());
+        audioEq.attach(player.getAudioSessionId());
 
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         setContentView(createScreen());
@@ -134,10 +140,15 @@ public final class PlayerActivity extends Activity {
             @Override
             public void onMediaItemTransition(MediaItem item, int reason) {
                 playbackError = null;
+                loadCurrentTrackMetadata();
             }
 
             @Override
             public void onEvents(Player player, Player.Events events) {
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)
+                        || events.contains(Player.EVENT_AUDIO_SESSION_ID)) {
+                    audioEq.attach(PlayerActivity.this.player.getAudioSessionId());
+                }
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     renderQueue();
                 }
@@ -168,6 +179,7 @@ public final class PlayerActivity extends Activity {
             for (QueueStore.Track track : tracks) items.add(track.mediaItem());
             player.setMediaItems(items, index, position);
             player.prepare();
+            loadCurrentTrackMetadata();
         }
         renderPlayback();
         renderQueue();
@@ -196,6 +208,10 @@ public final class PlayerActivity extends Activity {
         if (exportSetup != null) exportSetup.dismiss();
         presetFiles.shutdownNow();
         videoExport.dispose();
+        if (audioEq != null) audioEq.release();
+        if (currentMetadata != null && currentMetadata.cover != null && !currentMetadata.cover.isRecycled()) {
+            currentMetadata.cover.recycle();
+        }
         player.release();
         super.onDestroy();
     }
@@ -332,6 +348,18 @@ public final class PlayerActivity extends Activity {
         edit.setOnClickListener(view -> showPresets());
         presetRow.addView(edit, new LinearLayout.LayoutParams(-2, dp(48)));
         addWithTop(content, presetRow, 18);
+
+        LinearLayout eqRow = row();
+        LinearLayout eqSummary = column();
+        eqSummary.addView(label(getString(R.string.eq_title), 19, TEXT, true));
+        eqInfo = label(audioEq.summary(), 13, SECONDARY, false);
+        eqSummary.addView(eqInfo);
+        eqRow.addView(eqSummary, new LinearLayout.LayoutParams(0, -2, 1));
+        Button eqButton = button(getString(R.string.eq_button));
+        styleButton(eqButton, false);
+        eqButton.setOnClickListener(view -> showEqualizerDialog());
+        eqRow.addView(eqButton, new LinearLayout.LayoutParams(-2, dp(48)));
+        addWithTop(content, eqRow, 14);
 
         LinearLayout exportRow = row();
         export = button("Ekspor MP4");
@@ -726,12 +754,50 @@ public final class PlayerActivity extends Activity {
             return;
         }
 
-        // Image / Bars / Particles: scale & beat reactivity
+        // Image / Bars / Particles: position, scale, rotation & beat reactivity
+        ScrollView propScroll = new ScrollView(this);
+        propScroll.addView(form);
+
+        org.json.JSONObject curPos = target.has("position") ? target.optJSONObject("position")
+                : target.optJSONObject("alignmentPosition");
+        float[] pos = curPos != null ? VizTemplate.parseVec2(curPos.optString("v", "0.5 0.5"), 0.5f, 0.5f)
+                : new float[]{0.5f, 0.5f};
+        int initPosX = Math.max(0, Math.min(100, Math.round(pos[0] * 100f)));
+        int initPosY = Math.max(0, Math.min(100, Math.round(pos[1] * 100f)));
+
+        TextView posXLabel = label(getString(R.string.viz_layer_pos_x, initPosX), 13, SECONDARY, true);
+        form.addView(posXLabel);
+        SeekBar posXBar = new SeekBar(this);
+        posXBar.setMax(100);
+        posXBar.setProgress(initPosX);
+        posXBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                posXLabel.setText(getString(R.string.viz_layer_pos_x, v));
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        form.addView(posXBar, new LinearLayout.LayoutParams(-1, dp(38)));
+
+        TextView posYLabel = label(getString(R.string.viz_layer_pos_y, initPosY), 13, SECONDARY, true);
+        addWithTop(form, posYLabel, 6);
+        SeekBar posYBar = new SeekBar(this);
+        posYBar.setMax(100);
+        posYBar.setProgress(initPosY);
+        posYBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                posYLabel.setText(getString(R.string.viz_layer_pos_y, v));
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        form.addView(posYBar, new LinearLayout.LayoutParams(-1, dp(38)));
+
         org.json.JSONObject curScale = target.optJSONObject("scale");
         float[] sc = curScale != null ? VizTemplate.parseVec2(curScale.optString("v", "0.7 0.7"), 0.7f, 0.7f) : new float[]{0.7f, 0.7f};
         int initScale = Math.max(20, Math.min(160, Math.round(sc[0] * 100f)));
         TextView scaleLabel = label(getString(R.string.viz_layer_scale, initScale), 13, SECONDARY, true);
-        form.addView(scaleLabel);
+        addWithTop(form, scaleLabel, 6);
         SeekBar scaleBar = new SeekBar(this);
         scaleBar.setMax(140);
         scaleBar.setProgress(initScale - 20);
@@ -742,7 +808,23 @@ public final class PlayerActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        form.addView(scaleBar, new LinearLayout.LayoutParams(-1, dp(40)));
+        form.addView(scaleBar, new LinearLayout.LayoutParams(-1, dp(38)));
+
+        org.json.JSONObject curRot = target.optJSONObject("rotation");
+        int initRot = curRot != null ? (((int) Math.round(curRot.optDouble("v", 0.0))) % 360 + 360) % 360 : 0;
+        TextView rotLabel = label(getString(R.string.viz_layer_rotation, initRot), 13, SECONDARY, true);
+        addWithTop(form, rotLabel, 6);
+        SeekBar rotBar = new SeekBar(this);
+        rotBar.setMax(360);
+        rotBar.setProgress(initRot);
+        rotBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                rotLabel.setText(getString(R.string.viz_layer_rotation, v));
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        form.addView(rotBar, new LinearLayout.LayoutParams(-1, dp(38)));
 
         org.json.JSONObject curBeat = target.optJSONObject("measureScale");
         int initBeat = 0;
@@ -750,7 +832,7 @@ public final class PlayerActivity extends Activity {
             initBeat = Math.max(0, Math.min(150, (int) Math.round(curBeat.optJSONObject("A").optDouble("v", 0.0) * 100)));
         }
         TextView beatLabel = label(getString(R.string.viz_layer_beat, initBeat), 13, SECONDARY, true);
-        addWithTop(form, beatLabel, 8);
+        addWithTop(form, beatLabel, 6);
         SeekBar beatBar = new SeekBar(this);
         beatBar.setMax(150);
         beatBar.setProgress(initBeat);
@@ -761,7 +843,7 @@ public final class PlayerActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        form.addView(beatBar, new LinearLayout.LayoutParams(-1, dp(40)));
+        form.addView(beatBar, new LinearLayout.LayoutParams(-1, dp(38)));
 
         Spinner colorPicker = null;
         if ("Bars".equals(objType) || "Particles".equals(objType)) {
@@ -771,13 +853,17 @@ public final class PlayerActivity extends Activity {
 
         new AlertDialog.Builder(this)
                 .setTitle(title)
-                .setView(form)
+                .setView(propScroll)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.preset_save, (d, w) -> {
                     try {
+                        String pText = String.format(Locale.US, "%.2f %.2f",
+                                posXBar.getProgress() / 100f, posYBar.getProgress() / 100f);
+                        target.put("position", new org.json.JSONObject().put("v", pText));
                         float sv = (scaleBar.getProgress() + 20) / 100f;
                         String sText = String.format(Locale.US, "%.2f %.2f", sv, sv);
                         target.put("scale", new org.json.JSONObject().put("v", sText));
+                        target.put("rotation", new org.json.JSONObject().put("v", rotBar.getProgress()));
                         double bv = beatBar.getProgress() / 100.0;
                         target.put("measureScale", new org.json.JSONObject()
                                 .put("measureWhat", new org.json.JSONObject().put("v", bv > 0.01 ? "Beat" : "Nothing"))
@@ -798,6 +884,71 @@ public final class PlayerActivity extends Activity {
                     } catch (org.json.JSONException ignored) {}
                 })
                 .show();
+    }
+
+    private void showEqualizerDialog() {
+        LinearLayout form = column();
+        form.setPadding(dp(20), dp(12), dp(20), dp(12));
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        toggle.setText(R.string.eq_enable);
+        toggle.setChecked(audioEq.isEnabled());
+        form.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
+
+        Spinner presetPicker = presetField(form, R.string.eq_preset, AudioEq.PRESET_NAMES, audioEq.presetIndex());
+
+        int initBass = audioEq.bassStrength() / 10;
+        TextView bassLabel = label(getString(R.string.eq_bass, initBass), 13, SECONDARY, true);
+        addWithTop(form, bassLabel, 10);
+        SeekBar bassBar = new SeekBar(this);
+        bassBar.setMax(100);
+        bassBar.setProgress(initBass);
+        bassBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                bassLabel.setText(getString(R.string.eq_bass, v));
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        form.addView(bassBar, new LinearLayout.LayoutParams(-1, dp(40)));
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.eq_title)
+                .setView(form)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.preset_save, (d, w) -> {
+                    audioEq.attach(player.getAudioSessionId());
+                    audioEq.update(toggle.isChecked(), presetPicker.getSelectedItemPosition(),
+                            bassBar.getProgress() * 10);
+                    if (eqInfo != null) eqInfo.setText(audioEq.summary());
+                })
+                .show();
+    }
+
+    private void loadCurrentTrackMetadata() {
+        MediaItem current = player.getCurrentMediaItem();
+        if (current == null || current.localConfiguration == null) {
+            loadedMetadataUri = null;
+            visualizer.setTrackMetadata(null);
+            return;
+        }
+        Uri uri = current.localConfiguration.uri;
+        String key = uri.toString();
+        if (key.equals(loadedMetadataUri)) return;
+        loadedMetadataUri = key;
+        String fallback = current.mediaMetadata.title != null ? current.mediaMetadata.title.toString() : "";
+        presetFiles.execute(() -> {
+            AudioMetadata meta = AudioMetadata.read(this, uri, fallback);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !key.equals(loadedMetadataUri)) {
+                    if (meta.cover != null && !meta.cover.isRecycled()) meta.cover.recycle();
+                    return;
+                }
+                AudioMetadata old = currentMetadata;
+                currentMetadata = meta;
+                visualizer.setTrackMetadata(meta);
+                if (old != null && old.cover != null && !old.cover.isRecycled()) old.cover.recycle();
+            });
+        });
     }
 
     private void replaceVizLayerImage(Uri imageUri) {

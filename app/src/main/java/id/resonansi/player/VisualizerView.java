@@ -49,6 +49,11 @@ final class VisualizerView extends View {
         this.durationMs = Math.max(0L, durationMs);
     }
 
+    void setTrackMetadata(AudioMetadata metadata) {
+        renderer.setTrackMetadata(metadata);
+        invalidate();
+    }
+
     void setPlaying(boolean playing) {
         this.playing = playing;
         if (!playing) {

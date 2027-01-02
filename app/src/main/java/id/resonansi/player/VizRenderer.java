@@ -50,7 +50,16 @@ final class VizRenderer {
     private Bitmap blurBuffer;
     private Canvas blurCanvas;
 
+    private String trackTitle = "";
+    private String trackArtist = "";
+    private Bitmap trackCover;
     private float phase;
+
+    void setTrackMetadata(String title, String artist, Bitmap cover) {
+        trackTitle = title == null ? "" : title.trim();
+        trackArtist = artist == null ? "" : artist.trim();
+        trackCover = cover;
+    }
 
     VizRenderer() {
         textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -306,7 +315,9 @@ final class VizRenderer {
     private void drawImage(Canvas canvas, int width, int height, VizTemplate.Element el,
             float bass, VideoLayers layers) {
         Bitmap bmp = el.imageFile != null ? bitmaps.get(el.imageFile) : null;
-        if (bmp == null && el.useCover && layers != null) bmp = layers.cover;
+        if (bmp == null && el.useCover) {
+            bmp = (layers != null && layers.cover != null) ? layers.cover : trackCover;
+        }
         if (bmp == null || bmp.isRecycled()) return;
 
         float beat = 1f + bass * el.beatScale * 0.22f;
@@ -565,7 +576,10 @@ final class VizRenderer {
 
     private void drawText(Canvas canvas, int width, int height, VizTemplate.Element el,
             float bass, VideoLayers layers, long positionMs, long durationMs) {
-        String title = layers != null && !layers.title.isEmpty() ? layers.title : "Resonansi";
+        String title = (layers != null && !layers.title.isEmpty())
+                ? layers.title : (!trackTitle.isEmpty() ? trackTitle : "Resonansi");
+        String artist = trackArtist;
+        String combined = artist.isEmpty() ? title : artist + " — " + title;
         String current = VizTemplate.formatTimestamp(positionMs);
         String total = durationMs > 0 ? VizTemplate.formatTimestamp(durationMs) : "--:--";
         String remaining = durationMs > 0
@@ -573,8 +587,8 @@ final class VizRenderer {
 
         String content = el.text
                 .replace("{Title}", title)
-                .replace("{MarkedArtistAndTitle}", title)
-                .replace("{Artist}", "")
+                .replace("{MarkedArtistAndTitle}", combined)
+                .replace("{Artist}", artist)
                 .replace("{TimeCurrent}", current)
                 .replace("{TimeLength}", total)
                 .replace("{TimeRemaining}", remaining)

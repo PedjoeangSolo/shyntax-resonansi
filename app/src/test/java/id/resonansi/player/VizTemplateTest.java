@@ -51,4 +51,13 @@ public class VizTemplateTest {
         assertEquals(60, ExportQuality.HD_60.fps);
         assertEquals(60, ExportQuality.FULL_HD_60.fps);
     }
+
+    @Test
+    public void cleansFallbackTitlesAndInterpolatesEqCurves() {
+        assertEquals("Demon Girl Inferno", AudioMetadata.cleanFallbackTitle("Demon Girl Inferno.mp3"));
+        assertEquals("Track 01", AudioMetadata.cleanFallbackTitle("  Track 01.flac  "));
+        assertEquals(0.5f, AudioEq.interpolateCurve(new float[]{0f, 1f}, 0.5f), 0.0001f);
+        assertEquals(1f, AudioEq.interpolateCurve(new float[]{0f, 1f}, 5f), 0.0001f);
+        assertEquals(6, AudioEq.PRESET_NAMES.length);
+    }
 }

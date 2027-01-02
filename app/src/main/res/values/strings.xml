@@ -90,4 +90,9 @@
     <string name="eq_enable">Aktifkan Equalizer</string>
     <string name="eq_preset">Preset EQ</string>
     <string name="eq_bass">Bass Boost %1$d%%</string>
+    <string name="viz_scene_starter">Template awal</string>
+    <string name="viz_layer_font">Pilih font (.ttf)</string>
+    <string name="viz_layer_font_style">Gaya font</string>
+    <string name="viz_layer_freq">Rentang frekuensi</string>
+    <string name="viz_layer_bars">Jumlah bar %1$d</string>
 </resources>

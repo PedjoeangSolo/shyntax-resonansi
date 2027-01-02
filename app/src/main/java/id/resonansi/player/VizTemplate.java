@@ -41,6 +41,16 @@ final class VizTemplate {
     enum Segment { NONE, BARS, ROUND_BARS, SHARP_BARS, LINE }
     enum SpawnArea { HORIZONTAL_LINE, CIRCLE, POINT, RECTANGLE }
     enum MirrorMode { HORIZONTAL, VERTICAL, QUAD }
+    enum StarterScene {
+        CLASSIC("Kustom Dasar"),
+        INFERNO_NEON("Inferno Neon"),
+        RETRO_PULSE("Retro Pulse");
+
+        final String label;
+        StarterScene(String label) { this.label = label; }
+    }
+
+    static final String[] FONT_STYLES = {"Sans", "Serif", "Mono", "Condensed"};
 
     static final class Element {
         final Type type;
@@ -70,6 +80,9 @@ final class VizTemplate {
         final float barHeight;
         final boolean mirror;
         final int sides;
+        final float freqStart;
+        final float freqEnd;
+        final int barCount;
         final SpawnArea spawnArea;
         final float speed;
         final float gravityY;
@@ -82,15 +95,17 @@ final class VizTemplate {
         final MirrorMode mirrorMode;
         final String text;
         final float fontSize;
+        final String fontRef;
         final JSONObject rawJson;
 
         Element(Type type, String label, boolean visible, float posX, float posY, float scaleX, float scaleY,
                 float rotationDeg, int colorFrom, int colorTo, Blend blend, float beatScale, float beatShake,
                 float spinSpeed, String imageFile, boolean useCover, boolean circleMask, ShapePath shapePath,
                 Segment segment, Segment segment2, int color2From, int color2To, float radius, float barWidth,
-                float barHeight, boolean mirror, int sides, SpawnArea spawnArea, float speed, float gravityY,
-                float startSize, float endSize, float sineFreq, float sineMag, boolean beatSpeed,
-                float effectStrength, MirrorMode mirrorMode, String text, float fontSize, JSONObject rawJson) {
+                float barHeight, boolean mirror, int sides, float freqStart, float freqEnd, int barCount,
+                SpawnArea spawnArea, float speed, float gravityY, float startSize, float endSize,
+                float sineFreq, float sineMag, boolean beatSpeed, float effectStrength, MirrorMode mirrorMode,
+                String text, float fontSize, String fontRef, JSONObject rawJson) {
             this.type = type;
             this.label = label;
             this.visible = visible;
@@ -118,6 +133,9 @@ final class VizTemplate {
             this.barHeight = barHeight;
             this.mirror = mirror;
             this.sides = sides;
+            this.freqStart = freqStart;
+            this.freqEnd = freqEnd;
+            this.barCount = barCount;
             this.spawnArea = spawnArea;
             this.speed = speed;
             this.gravityY = gravityY;
@@ -130,6 +148,7 @@ final class VizTemplate {
             this.mirrorMode = mirrorMode;
             this.text = text;
             this.fontSize = fontSize;
+            this.fontRef = fontRef == null ? "" : fontRef;
             this.rawJson = rawJson;
         }
     }
@@ -142,6 +161,12 @@ final class VizTemplate {
         this.id = id;
         this.directory = directory;
         this.elements = elements;
+    }
+
+    static boolean isGifSignature(byte[] bytes) {
+        return bytes != null && bytes.length >= 6
+                && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F'
+                && bytes[3] == '8' && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a';
     }
 
     static boolean isZipSignature(byte[] bytes) {
@@ -212,19 +237,109 @@ final class VizTemplate {
     }
 
     static VisualizerPreset createNewScene(Context context, String name) throws IOException {
+        return createNewScene(context, name, StarterScene.CLASSIC);
+    }
+
+    static VisualizerPreset createNewScene(Context context, String name, StarterScene starter) throws IOException {
         String id = UUID.randomUUID().toString();
         File root = new File(context.getFilesDir(), DIR_NAME);
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Cannot create template directory");
         File dir = new File(root, id);
         if (!dir.mkdirs()) throw new IOException("Cannot create template folder");
-        List<JSONObject> initial = new ArrayList<>();
-        initial.add(createDefaultElementJson(Type.IMAGE));
-        initial.add(createDefaultElementJson(Type.BARS));
-        initial.add(createDefaultElementJson(Type.PARTICLES));
-        initial.add(createDefaultElementJson(Type.TEXT));
+        List<JSONObject> initial = buildStarterElements(starter == null ? StarterScene.CLASSIC : starter);
         saveEditedElements(context, id, initial);
         String display = cleanDisplayName(name);
         return new VisualizerPreset(display, VisualizerPreset.SPECTRUM, 0, 1, 100, id);
+    }
+
+    private static List<JSONObject> buildStarterElements(StarterScene starter) {
+        List<JSONObject> list = new ArrayList<>();
+        try {
+            if (starter == StarterScene.INFERNO_NEON) {
+                JSONObject cover = createDefaultElementJson(Type.IMAGE);
+                cover.put("_name", "Sampul Inferno");
+                cover.put("measurePos", new JSONObject()
+                        .put("measureWhat", new JSONObject().put("v", "Beat"))
+                        .put("A", new JSONObject().put("v", 0.45)));
+                list.add(cover);
+
+                JSONObject bars = createDefaultElementJson(Type.BARS);
+                bars.put("_name", "Spektrum Api (Sharp)");
+                bars.put("Segment1", new JSONObject().put("v", "SharpBars")
+                        .put("colorFrom", new JSONObject().put("v", 0xffff4500))
+                        .put("colorTo", new JSONObject().put("v", 0xffffd166))
+                        .put("barWidth", new JSONObject().put("v", 0.85))
+                        .put("barHeightMultiplier", new JSONObject().put("v", 1.25)));
+                bars.put("Segment2", new JSONObject().put("v", "Line")
+                        .put("colorFrom", new JSONObject().put("v", 0xffffe599)));
+                bars.put("blendMode", new JSONObject().put("v", "Add"));
+                list.add(bars);
+
+                JSONObject embers = createDefaultElementJson(Type.PARTICLES);
+                embers.put("_name", "Bara Api");
+                embers.put("SpawnArea", new JSONObject().put("v", "Circle"));
+                embers.put("Speed", new JSONObject().put("v", 85.0));
+                list.add(embers);
+
+                list.add(createDefaultElementJson(Type.RGB_SPLIT));
+                list.add(createDefaultElementJson(Type.TEXT));
+            } else if (starter == StarterScene.RETRO_PULSE) {
+                JSONObject bars = createDefaultElementJson(Type.BARS);
+                bars.put("_name", "Retro Bars");
+                bars.put("position", new JSONObject().put("v", "0.5 0.62"));
+                bars.put("scale", new JSONObject().put("v", "0.86 0.75"));
+                bars.put("ShapePath", new JSONObject().put("v", "HorizontalLine"));
+                bars.put("Segment1", new JSONObject().put("v", "RoundBars")
+                        .put("colorFrom", new JSONObject().put("v", 0xff75e7fc))
+                        .put("colorTo", new JSONObject().put("v", 0xffc8b0ff))
+                        .put("barWidth", new JSONObject().put("v", 0.75))
+                        .put("barHeightMultiplier", new JSONObject().put("v", 1.15))
+                        .put("mirror", new JSONObject().put("v", 1)));
+                list.add(bars);
+
+                JSONObject particles = createDefaultElementJson(Type.PARTICLES);
+                particles.put("_name", "Bintang Neon");
+                particles.put("SpawnArea", new JSONObject().put("v", "Point"));
+                particles.put("ColorFrom", new JSONObject().put("v", 0xff75e7fc));
+                particles.put("ColorTo", new JSONObject().put("v", 0x33c8b0ff));
+                list.add(particles);
+
+                list.add(createDefaultElementJson(Type.MOTION_BLUR));
+                list.add(createDefaultElementJson(Type.MIRROR));
+                list.add(createDefaultElementJson(Type.TEXT));
+            } else {
+                list.add(createDefaultElementJson(Type.IMAGE));
+                list.add(createDefaultElementJson(Type.BARS));
+                list.add(createDefaultElementJson(Type.PARTICLES));
+                list.add(createDefaultElementJson(Type.TEXT));
+            }
+        } catch (JSONException error) {
+            throw new IllegalStateException("Failed building starter scene", error);
+        }
+        return list;
+    }
+
+    static String importFontAsset(Context context, String templateId, Uri fontUri) throws IOException {
+        if (templateId == null || templateId.isEmpty() || fontUri == null) {
+            throw new IOException("Missing template or font");
+        }
+        File dir = new File(new File(context.getFilesDir(), DIR_NAME), templateId);
+        if (!dir.isDirectory()) throw new IOException("Template folder not found");
+        try (InputStream input = context.getContentResolver().openInputStream(fontUri)) {
+            if (input == null) throw new IOException("Cannot open font");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int read;
+            int maxFontBytes = 12 * 1024 * 1024;
+            while ((read = input.read(buf)) != -1) {
+                if (out.size() + read > maxFontBytes) throw new IOException("Font is too large");
+                out.write(buf, 0, read);
+            }
+            if (out.size() == 0) throw new IOException("Font is empty");
+            String fontName = "font_" + (Math.abs(UUID.randomUUID().getMostSignificantBits() % 900_000L) + 100_000L) + ".ttf";
+            writeBytes(new File(dir, fontName), out.toByteArray());
+            return "local:" + fontName;
+        }
     }
 
     static String importImageAsset(Context context, String templateId, Uri imageUri) throws IOException {
@@ -531,8 +646,8 @@ final class VizTemplate {
         return new Element(Type.IMAGE, label, visible, pos[0], pos[1], scale[0], scale[1], rot,
                 color, color, blend, beatScale, beatShake, spinSpeed, fileName, useCover, circleMask,
                 ShapePath.CIRCLE, Segment.BARS, Segment.NONE, Color.WHITE, Color.WHITE, 1f, 0.7f, 1f,
-                false, 6, SpawnArea.HORIZONTAL_LINE, 0f, 0f, 0f, 0f, 0f, 0f, false,
-                0f, MirrorMode.HORIZONTAL, "", 0f, el);
+                false, 6, 0f, 1f, VisualizerRenderer.BAND_COUNT, SpawnArea.HORIZONTAL_LINE, 0f, 0f, 0f, 0f,
+                0f, 0f, false, 0f, MirrorMode.HORIZONTAL, "", 0f, "", el);
     }
 
     private static Element parseBars(JSONObject el, boolean visible) {
@@ -583,12 +698,16 @@ final class VizTemplate {
             color2To = readColor(seg2Obj, "colorTo", color2From);
         }
 
+        float freqStart = clamp(readFloat(el, "freqStart", 0f), 0f, 0.9f);
+        float freqEnd = clamp(readFloat(el, "freqEnd", 1f), freqStart + 0.1f, 1f);
+        int barCount = Math.max(12, Math.min(64, Math.round(readFloat(el, "barCount", VisualizerRenderer.BAND_COUNT))));
+
         String label = readLabel(el, "Bars (" + shapePath.name().toLowerCase(Locale.ROOT) + ")");
         return new Element(Type.BARS, label, visible, pos[0], pos[1], scale[0], scale[1], rot,
                 colorFrom, colorTo, blend, beatScale, beatShake, spinSpeed, null, false, false,
                 shapePath, segment, segment2, color2From, color2To, radius, barWidth, barHeight,
-                mirror, sides, SpawnArea.HORIZONTAL_LINE, 0f, 0f, 0f, 0f, 0f, 0f, false,
-                0f, MirrorMode.HORIZONTAL, "", 0f, el);
+                mirror, sides, freqStart, freqEnd, barCount, SpawnArea.HORIZONTAL_LINE, 0f, 0f, 0f, 0f,
+                0f, 0f, false, 0f, MirrorMode.HORIZONTAL, "", 0f, "", el);
     }
 
     private static Element parseParticles(JSONObject el, File dir, boolean visible) {
@@ -611,8 +730,8 @@ final class VizTemplate {
         return new Element(Type.PARTICLES, label, visible, pos[0], pos[1], scale[0], scale[1], 0f,
                 colorFrom, colorTo, blend, 0f, 0f, 0f, spriteFile, false, false,
                 ShapePath.CIRCLE, Segment.BARS, Segment.NONE, Color.WHITE, Color.WHITE, 1f, 0.7f, 1f,
-                false, 6, spawnArea, speed, gravity[1], startSize, endSize, sineFreq, sineMag, beatSpeed,
-                0f, MirrorMode.HORIZONTAL, "", 0f, el);
+                false, 6, 0f, 1f, VisualizerRenderer.BAND_COUNT, spawnArea, speed, gravity[1], startSize,
+                endSize, sineFreq, sineMag, beatSpeed, 0f, MirrorMode.HORIZONTAL, "", 0f, "", el);
     }
 
     private static Element parseText(JSONObject el, boolean visible) {
@@ -621,12 +740,13 @@ final class VizTemplate {
         float[] pos = readPosition(el);
         int color = readColor(el, "color", Color.WHITE);
         float fontSize = clamp(readFloat(el, "fontSize", 32f), 12f, 140f);
+        String fontRef = optStringVal(el, "font", optStringVal(el, "typeFace", ""));
         String label = readLabel(el, "Teks (" + (text.length() > 16 ? text.substring(0, 16) : text) + ")");
         return new Element(Type.TEXT, label, visible, pos[0], pos[1], 1f, 1f, readFloat(el, "rotation", 0f),
                 color, color, Blend.ALPHA, readBeatAmount(el, "measureScale"), readBeatAmount(el, "measurePos"),
                 0f, null, false, false, ShapePath.CIRCLE, Segment.BARS, Segment.NONE, Color.WHITE, Color.WHITE,
-                1f, 0.7f, 1f, false, 6, SpawnArea.HORIZONTAL_LINE, 0f, 0f, 0f, 0f, 0f, 0f, false,
-                0f, MirrorMode.HORIZONTAL, text, fontSize, el);
+                1f, 0.7f, 1f, false, 6, 0f, 1f, VisualizerRenderer.BAND_COUNT, SpawnArea.HORIZONTAL_LINE,
+                0f, 0f, 0f, 0f, 0f, 0f, false, 0f, MirrorMode.HORIZONTAL, text, fontSize, fontRef, el);
     }
 
     private static Element parseEffect(JSONObject el, Type type, String fallbackName, boolean visible) {
@@ -650,8 +770,8 @@ final class VizTemplate {
         return new Element(type, label, visible, 0.5f, 0.5f, 1f, 1f, 0f,
                 Color.WHITE, Color.WHITE, Blend.ALPHA, beatAmount, 0f, 0f, null, false, false,
                 ShapePath.CIRCLE, Segment.NONE, Segment.NONE, Color.WHITE, Color.WHITE, 1f, 0.7f, 1f,
-                false, 6, SpawnArea.HORIZONTAL_LINE, 0f, 0f, 0f, 0f, 0f, 0f, false,
-                strength, mirrorMode, "", 0f, el);
+                false, 6, 0f, 1f, VisualizerRenderer.BAND_COUNT, SpawnArea.HORIZONTAL_LINE, 0f, 0f, 0f, 0f,
+                0f, 0f, false, strength, mirrorMode, "", 0f, "", el);
     }
 
     private static Segment parseSegmentType(String raw, Segment fallback) {

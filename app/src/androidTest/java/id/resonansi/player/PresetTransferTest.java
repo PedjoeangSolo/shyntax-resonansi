@@ -134,7 +134,7 @@ public class PresetTransferTest {
         VisualizerPreset created = null;
         VisualizerPreset reimported = null;
         try {
-            created = VizTemplate.createNewScene(context, "Scene Inferno");
+            created = VizTemplate.createNewScene(context, "Scene Inferno", VizTemplate.StarterScene.INFERNO_NEON);
             assertTrue(created.hasVizTemplate());
             Intent share = PresetTransfer.shareIntent(context, created);
             assertEquals("application/octet-stream", share.getType());
@@ -145,7 +145,7 @@ public class PresetTransferTest {
             assertTrue(reimported.hasVizTemplate());
             VizTemplate loaded = VizTemplate.load(context, reimported.vizTemplate);
             assertNotNull(loaded);
-            assertEquals(4, loaded.elements.size());
+            assertEquals(5, loaded.elements.size());
         } finally {
             if (created != null && created.hasVizTemplate()) VizTemplate.delete(context, created.vizTemplate);
             if (reimported != null && reimported.hasVizTemplate()) VizTemplate.delete(context, reimported.vizTemplate);

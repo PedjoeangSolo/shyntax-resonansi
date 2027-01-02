@@ -55,6 +55,7 @@ public final class PlayerActivity extends Activity {
     private static final int PICK_COVER = 42;
     private static final int IMPORT_PRESET = 43;
     private static final int PICK_VIZ_IMAGE = 44;
+    private static final int PICK_VIZ_FONT = 45;
     private static final int BACKGROUND = 0xff0d131b;
     private static final int PANEL = 0xff15212d;
     private static final int BORDER = 0xff283a4b;
@@ -498,15 +499,25 @@ public final class PlayerActivity extends Activity {
         LinearLayout box = column();
         box.setPadding(pad, dp(8), pad, dp(8));
         box.addView(input, new LinearLayout.LayoutParams(-1, -2));
+
+        VizTemplate.StarterScene[] starters = VizTemplate.StarterScene.values();
+        String[] starterLabels = new String[starters.length];
+        for (int i = 0; i < starters.length; i++) starterLabels[i] = starters[i].label;
+        Spinner starterPicker = presetField(box, R.string.viz_scene_starter, starterLabels, 0);
+
         new AlertDialog.Builder(this)
                 .setTitle(R.string.viz_scene_new)
                 .setView(box)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.preset_save, (dialog, which) -> {
+                    VizTemplate.StarterScene chosen = starters[starterPicker.getSelectedItemPosition()];
                     String title = input.getText().toString().trim();
-                    if (title.isEmpty()) title = getString(R.string.viz_scene_default_name);
+                    if (title.isEmpty() || title.equals(getString(R.string.viz_scene_default_name))) {
+                        title = chosen == VizTemplate.StarterScene.CLASSIC
+                                ? getString(R.string.viz_scene_default_name) : chosen.label;
+                    }
                     try {
-                        VisualizerPreset created = VizTemplate.createNewScene(this, title);
+                        VisualizerPreset created = VizTemplate.createNewScene(this, title, chosen);
                         presets.save(-1, created);
                         applyPreset(created);
                         editVizLayers(created);
@@ -606,9 +617,11 @@ public final class PlayerActivity extends Activity {
         org.json.JSONObject target = rawLayers.get(idx);
         String objType = target.optString("objType", "");
         boolean hasImage = "Image".equals(objType) || "Particles".equals(objType);
+        boolean hasFont = "Text".equals(objType);
         List<String> opts = new ArrayList<>();
         opts.add(getString(R.string.viz_layer_properties));
         if (hasImage) opts.add(getString(R.string.viz_layer_image));
+        if (hasFont) opts.add(getString(R.string.viz_layer_font));
         opts.add(getString(R.string.viz_layers_toggle));
         opts.add(getString(R.string.viz_layers_up));
         opts.add(getString(R.string.viz_layers_down));
@@ -622,7 +635,7 @@ public final class PlayerActivity extends Activity {
                         editVizLayerProperties(selected, rawLayers, idx);
                         return;
                     }
-                    int offset = hasImage ? 1 : 0;
+                    int offset = (hasImage || hasFont) ? 1 : 0;
                     if (hasImage && choice == 1) {
                         pendingVizPreset = selected;
                         pendingVizLayers = rawLayers;
@@ -631,6 +644,16 @@ public final class PlayerActivity extends Activity {
                         picker.addCategory(Intent.CATEGORY_OPENABLE);
                         picker.setType("image/*");
                         openDocumentPicker(picker, PICK_VIZ_IMAGE);
+                        return;
+                    }
+                    if (hasFont && choice == 1) {
+                        pendingVizPreset = selected;
+                        pendingVizLayers = rawLayers;
+                        pendingVizLayerIndex = idx;
+                        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        picker.addCategory(Intent.CATEGORY_OPENABLE);
+                        picker.setType("*/*");
+                        openDocumentPicker(picker, PICK_VIZ_FONT);
                         return;
                     }
                     int action = choice - offset;
@@ -706,6 +729,8 @@ public final class PlayerActivity extends Activity {
             });
             form.addView(sizeBar, new LinearLayout.LayoutParams(-1, dp(40)));
 
+            Spinner fontStylePicker = presetField(form, R.string.viz_layer_font_style, VizTemplate.FONT_STYLES, 0);
+
             new AlertDialog.Builder(this)
                     .setTitle(title)
                     .setView(form)
@@ -715,6 +740,11 @@ public final class PlayerActivity extends Activity {
                             String txt = textInput.getText().toString().trim();
                             if (!txt.isEmpty()) target.put("text", new org.json.JSONObject().put("v", txt));
                             target.put("fontSize", new org.json.JSONObject().put("v", sizeBar.getProgress() + 14));
+                            String chosenFont = VizTemplate.FONT_STYLES[fontStylePicker.getSelectedItemPosition()];
+                            org.json.JSONObject existingFont = target.optJSONObject("font");
+                            if (existingFont == null || !existingFont.optString("v", "").startsWith("local:")) {
+                                target.put("font", new org.json.JSONObject().put("v", chosenFont));
+                            }
                             saveVizLayerEdits(selected, rawLayers);
                         } catch (org.json.JSONException ignored) {}
                     })
@@ -754,7 +784,7 @@ public final class PlayerActivity extends Activity {
             return;
         }
 
-        // Image / Bars / Particles: position, scale, rotation & beat reactivity
+        // Image / Bars / Particles: position, scale, rotation, beat reactivity, & frequency range
         ScrollView propScroll = new ScrollView(this);
         propScroll.addView(form);
 
@@ -846,10 +876,33 @@ public final class PlayerActivity extends Activity {
         form.addView(beatBar, new LinearLayout.LayoutParams(-1, dp(38)));
 
         Spinner colorPicker = null;
+        Spinner freqPicker = null;
+        SeekBar barsCountBar = null;
         if ("Bars".equals(objType) || "Particles".equals(objType)) {
             colorPicker = presetField(form, R.string.preset_color, VisualizerPreset.COLORS, 0);
         }
+        if ("Bars".equals(objType)) {
+            String[] freqLabels = {"Penuh (0–100%)", "Bass (0–30%)", "Vokal / Mid (25–75%)", "Treble (60–100%)"};
+            freqPicker = presetField(form, R.string.viz_layer_freq, freqLabels, 0);
+            org.json.JSONObject curBars = target.optJSONObject("barCount");
+            int initBars = curBars != null ? Math.max(12, Math.min(64, curBars.optInt("v", 40))) : 40;
+            TextView barsLabel = label(getString(R.string.viz_layer_bars, initBars), 13, SECONDARY, true);
+            addWithTop(form, barsLabel, 6);
+            barsCountBar = new SeekBar(this);
+            barsCountBar.setMax(52);
+            barsCountBar.setProgress(initBars - 12);
+            barsCountBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                    barsLabel.setText(getString(R.string.viz_layer_bars, v + 12));
+                }
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) {}
+            });
+            form.addView(barsCountBar, new LinearLayout.LayoutParams(-1, dp(38)));
+        }
         Spinner finalColorPicker = colorPicker;
+        Spinner finalFreqPicker = freqPicker;
+        SeekBar finalBarsCountBar = barsCountBar;
 
         new AlertDialog.Builder(this)
                 .setTitle(title)
@@ -879,6 +932,13 @@ public final class PlayerActivity extends Activity {
                             } else if ("Particles".equals(objType)) {
                                 target.put("ColorFrom", new org.json.JSONObject().put("v", tint));
                             }
+                        }
+                        if (finalFreqPicker != null && finalBarsCountBar != null) {
+                            float[][] ranges = {{0f, 1f}, {0f, 0.30f}, {0.25f, 0.75f}, {0.60f, 1f}};
+                            float[] r = ranges[finalFreqPicker.getSelectedItemPosition()];
+                            target.put("freqStart", new org.json.JSONObject().put("v", r[0]));
+                            target.put("freqEnd", new org.json.JSONObject().put("v", r[1]));
+                            target.put("barCount", new org.json.JSONObject().put("v", finalBarsCountBar.getProgress() + 12));
                         }
                         saveVizLayerEdits(selected, rawLayers);
                     } catch (org.json.JSONException ignored) {}
@@ -963,6 +1023,35 @@ public final class PlayerActivity extends Activity {
             try {
                 String ref = VizTemplate.importImageAsset(this, targetPreset.vizTemplate, imageUri);
                 layers.get(idx).put("customImage", new org.json.JSONObject().put("v", ref));
+                VizTemplate.saveEditedElements(this, targetPreset.vizTemplate, layers);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (targetPreset.vizTemplate.equals(preset.vizTemplate)) visualizer.invalidate();
+                    Toast.makeText(this, R.string.viz_layers_saved, Toast.LENGTH_SHORT).show();
+                    editVizLayers(targetPreset);
+                });
+            } catch (IOException | org.json.JSONException | RuntimeException error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, R.string.viz_layers_error, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void replaceVizLayerFont(Uri fontUri) {
+        VisualizerPreset targetPreset = pendingVizPreset;
+        List<org.json.JSONObject> layers = pendingVizLayers;
+        int idx = pendingVizLayerIndex;
+        pendingVizPreset = null;
+        pendingVizLayers = null;
+        pendingVizLayerIndex = -1;
+        if (targetPreset == null || layers == null || idx < 0 || idx >= layers.size()) return;
+        presetFiles.execute(() -> {
+            try {
+                String ref = VizTemplate.importFontAsset(this, targetPreset.vizTemplate, fontUri);
+                layers.get(idx).put("font", new org.json.JSONObject().put("v", ref));
                 VizTemplate.saveEditedElements(this, targetPreset.vizTemplate, layers);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -1299,6 +1388,10 @@ public final class PlayerActivity extends Activity {
         }
         if (request == PICK_VIZ_IMAGE) {
             if (data.getData() != null) replaceVizLayerImage(data.getData());
+            return;
+        }
+        if (request == PICK_VIZ_FONT) {
+            if (data.getData() != null) replaceVizLayerFont(data.getData());
             return;
         }
         if (request != PICK_AUDIO) return;

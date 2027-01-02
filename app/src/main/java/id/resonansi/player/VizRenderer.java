@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Movie;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -16,10 +17,14 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /** Renders an imported Avee Player .viz template with effects onto a live preview or export Canvas. */
+@SuppressWarnings("deprecation")
 final class VizRenderer {
     private static final int MAX_IMAGE_DIM = 1920;
     private static final int PARTICLE_COUNT = 56;
@@ -34,12 +39,16 @@ final class VizRenderer {
     private final PorterDuffXfermode screenMode = new PorterDuffXfermode(PorterDuff.Mode.SCREEN);
     private final ColorMatrixColorFilter redFilter;
     private final ColorMatrixColorFilter cyanFilter;
+    private final Typeface defaultTypeface = Typeface.create("sans-serif-medium", Typeface.BOLD);
 
     private String loadedTemplateId;
     private long loadedSceneStamp;
     private VizTemplate loadedTemplate;
     private boolean hasPostEffects;
     private final Map<String, Bitmap> bitmaps = new HashMap<>();
+    private final Map<String, Movie> movies = new HashMap<>();
+    private final Map<String, Bitmap> movieFrames = new HashMap<>();
+    private final Map<String, Typeface> fonts = new HashMap<>();
 
     private Bitmap frameBuffer;
     private Canvas frameCanvas;
@@ -54,6 +63,7 @@ final class VizRenderer {
     private String trackArtist = "";
     private Bitmap trackCover;
     private float phase;
+    private long lastDrawTimeMs;
 
     void setTrackMetadata(String title, String artist, Bitmap cover) {
         trackTitle = title == null ? "" : title.trim();
@@ -89,6 +99,7 @@ final class VizRenderer {
 
         float bass = computeBass(values, preset.response);
         phase += 0.033f * (1f + bass * 1.4f);
+        lastDrawTimeMs = positionMs > 0L ? positionMs : Math.round(phase * 1000f);
 
         Canvas target = canvas;
         if (hasPostEffects) {
@@ -164,9 +175,19 @@ final class VizRenderer {
         if (loadedTemplate == null) return;
         for (VizTemplate.Element el : loadedTemplate.elements) {
             if ((el.type == VizTemplate.Type.IMAGE || el.type == VizTemplate.Type.PARTICLES)
-                    && el.imageFile != null && !bitmaps.containsKey(el.imageFile)) {
-                Bitmap decoded = decodeBounded(new File(loadedTemplate.directory, el.imageFile));
-                if (decoded != null) bitmaps.put(el.imageFile, decoded);
+                    && el.imageFile != null && !bitmaps.containsKey(el.imageFile) && !movies.containsKey(el.imageFile)) {
+                File assetFile = new File(loadedTemplate.directory, el.imageFile);
+                Movie gif = decodeAnimatedGif(assetFile);
+                if (gif != null) {
+                    movies.put(el.imageFile, gif);
+                } else {
+                    Bitmap decoded = decodeBounded(assetFile);
+                    if (decoded != null) bitmaps.put(el.imageFile, decoded);
+                }
+            }
+            if (el.type == VizTemplate.Type.TEXT && !el.fontRef.isEmpty() && !fonts.containsKey(el.fontRef)) {
+                Typeface tf = resolveTypeface(loadedTemplate.directory, el.fontRef);
+                if (tf != null) fonts.put(el.fontRef, tf);
             }
             if (el.type == VizTemplate.Type.BLUR || el.type == VizTemplate.Type.MOTION_BLUR
                     || el.type == VizTemplate.Type.RGB_SPLIT || el.type == VizTemplate.Type.MIRROR) {
@@ -267,10 +288,68 @@ final class VizRenderer {
     private void recycleBitmaps() {
         for (Bitmap bmp : bitmaps.values()) recycleBuffer(bmp);
         bitmaps.clear();
+        for (Bitmap frame : movieFrames.values()) recycleBuffer(frame);
+        movieFrames.clear();
+        movies.clear();
+        fonts.clear();
     }
 
     private static void recycleBuffer(Bitmap bmp) {
         if (bmp != null && !bmp.isRecycled()) bmp.recycle();
+    }
+
+    private static Movie decodeAnimatedGif(File file) {
+        if (!file.isFile()) return null;
+        byte[] header = new byte[6];
+        try (FileInputStream in = new FileInputStream(file)) {
+            if (in.read(header) < 6 || !VizTemplate.isGifSignature(header)) return null;
+        } catch (IOException ignored) {
+            return null;
+        }
+        Movie movie = Movie.decodeFile(file.getAbsolutePath());
+        if (movie == null || movie.width() <= 0 || movie.height() <= 0 || movie.duration() <= 0) {
+            return null;
+        }
+        return movie;
+    }
+
+    private Bitmap resolveMovieFrame(String imageFile) {
+        Movie movie = movies.get(imageFile);
+        if (movie == null) return null;
+        int w = Math.min(MAX_IMAGE_DIM, movie.width());
+        int h = Math.min(MAX_IMAGE_DIM, movie.height());
+        Bitmap frame = movieFrames.get(imageFile);
+        if (frame == null || frame.isRecycled() || frame.getWidth() != w || frame.getHeight() != h) {
+            recycleBuffer(frame);
+            frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            movieFrames.put(imageFile, frame);
+        }
+        int dur = Math.max(1, movie.duration());
+        movie.setTime((int) (lastDrawTimeMs % dur));
+        Canvas c = new Canvas(frame);
+        c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+        movie.draw(c, 0, 0);
+        return frame;
+    }
+
+    private Typeface resolveTypeface(File dir, String fontRef) {
+        if (fontRef == null || fontRef.isEmpty()) return defaultTypeface;
+        if (fontRef.startsWith("local:") && dir != null) {
+            String safe = VizTemplate.sanitizeEntryName(fontRef.substring("local:".length()));
+            File fontFile = new File(dir, safe);
+            if (fontFile.isFile()) {
+                try {
+                    return Typeface.createFromFile(fontFile);
+                } catch (RuntimeException ignored) {
+                    return defaultTypeface;
+                }
+            }
+        }
+        String lower = fontRef.toLowerCase(Locale.ROOT);
+        if (lower.contains("serif")) return Typeface.create(Typeface.SERIF, Typeface.BOLD);
+        if (lower.contains("mono")) return Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
+        if (lower.contains("condensed")) return Typeface.create("sans-serif-condensed", Typeface.BOLD);
+        return defaultTypeface;
     }
 
     private static Bitmap decodeBounded(File file) {
@@ -296,6 +375,17 @@ final class VizRenderer {
         return Math.min(1f, (sum / count) * response / 100f);
     }
 
+    static float sampleBand(float[] values, float freqStart, float freqEnd, int barIndex, int barCount) {
+        if (values == null || values.length == 0 || barCount <= 0) return 0f;
+        float t = barCount == 1 ? 0f : (float) barIndex / (barCount - 1);
+        float norm = freqStart + (freqEnd - freqStart) * t;
+        float idx = Math.max(0f, Math.min(values.length - 1, norm * (values.length - 1)));
+        int lo = (int) Math.floor(idx);
+        int hi = Math.min(values.length - 1, lo + 1);
+        float frac = idx - lo;
+        return Math.abs(values[lo]) * (1f - frac) + Math.abs(values[hi]) * frac;
+    }
+
     private void applyBlend(VizTemplate.Blend blend) {
         if (blend == VizTemplate.Blend.ADD) paint.setXfermode(addMode);
         else if (blend == VizTemplate.Blend.SCREEN) paint.setXfermode(screenMode);
@@ -314,7 +404,10 @@ final class VizRenderer {
 
     private void drawImage(Canvas canvas, int width, int height, VizTemplate.Element el,
             float bass, VideoLayers layers) {
-        Bitmap bmp = el.imageFile != null ? bitmaps.get(el.imageFile) : null;
+        Bitmap bmp = null;
+        if (el.imageFile != null) {
+            bmp = movies.containsKey(el.imageFile) ? resolveMovieFrame(el.imageFile) : bitmaps.get(el.imageFile);
+        }
         if (bmp == null && el.useCover) {
             bmp = (layers != null && layers.cover != null) ? layers.cover : trackCover;
         }
@@ -379,7 +472,7 @@ final class VizRenderer {
             VizTemplate.Segment seg, int colorFrom, int colorTo, float heightScale,
             float[] values, int response, float bass) {
         if (seg == VizTemplate.Segment.NONE) return;
-        int bands = Math.min(VisualizerRenderer.BAND_COUNT, values.length);
+        int bands = Math.max(12, Math.min(64, el.barCount));
         float beat = 1f + bass * el.beatScale * 0.16f;
         float cx = width * el.posX + shakeOffsetX(width, el.beatShake, bass);
         float cy = height * el.posY + shakeOffsetY(height, el.beatShake, bass);
@@ -402,7 +495,7 @@ final class VizRenderer {
             if (seg == VizTemplate.Segment.LINE) {
                 path.reset();
                 for (int i = 0; i < bands; i++) {
-                    float level = Math.min(1f, Math.abs(values[i]) * response / 100f);
+                    float level = Math.min(1f, sampleBand(values, el.freqStart, el.freqEnd, i, bands) * response / 100f);
                     float x = left + i * step + step * 0.5f;
                     float y = -level * maxAmp;
                     if (i == 0) path.moveTo(x, y);
@@ -416,7 +509,7 @@ final class VizRenderer {
             } else {
                 paint.setStyle(Paint.Style.FILL);
                 for (int i = 0; i < bands; i++) {
-                    float level = Math.min(1f, Math.abs(values[i]) * response / 100f);
+                    float level = Math.min(1f, sampleBand(values, el.freqStart, el.freqEnd, i, bands) * response / 100f);
                     float amp = Math.max(3f, level * maxAmp);
                     float x = left + i * step;
                     paint.setColor(lerpColor(colorFrom, colorTo, level));
@@ -449,7 +542,7 @@ final class VizRenderer {
                     double angle = 2.0 * Math.PI * i / total - Math.PI / 2.0;
                     float rBase = el.shapePath == VizTemplate.ShapePath.POLYGON
                             ? polygonRadius(radius, el.sides, angle) : radius;
-                    float level = Math.min(1f, Math.abs(values[idx]) * response / 100f);
+                    float level = Math.min(1f, sampleBand(values, el.freqStart, el.freqEnd, idx, bands) * response / 100f);
                     float r = rBase + minDim * 0.014f + level * maxAmp;
                     float px = (float) Math.cos(angle) * r;
                     float py = (float) Math.sin(angle) * r;
@@ -474,7 +567,7 @@ final class VizRenderer {
                     float sin = (float) Math.sin(angle);
                     float px = -sin * halfBase;
                     float py = cos * halfBase;
-                    float level = Math.min(1f, Math.abs(values[idx]) * response / 100f);
+                    float level = Math.min(1f, sampleBand(values, el.freqStart, el.freqEnd, idx, bands) * response / 100f);
                     float amp = minDim * 0.016f + level * maxAmp;
                     paint.setColor(lerpColor(colorFrom, colorTo, level));
                     path.reset();
@@ -495,7 +588,7 @@ final class VizRenderer {
                             ? polygonRadius(radius, el.sides, angle) : radius;
                     float cos = (float) Math.cos(angle);
                     float sin = (float) Math.sin(angle);
-                    float level = Math.min(1f, Math.abs(values[idx]) * response / 100f);
+                    float level = Math.min(1f, sampleBand(values, el.freqStart, el.freqEnd, idx, bands) * response / 100f);
                     float amp = minDim * 0.014f + level * maxAmp;
                     paint.setColor(lerpColor(colorFrom, colorTo, level));
                     canvas.drawLine(cos * rBase, sin * rBase, cos * (rBase + amp), sin * (rBase + amp), paint);
@@ -597,6 +690,8 @@ final class VizRenderer {
 
         float minDim = Math.min(width, height);
         float sizePx = el.fontSize * (minDim / 720f) * (1f + bass * el.beatScale * 0.12f);
+        Typeface tf = !el.fontRef.isEmpty() ? fonts.get(el.fontRef) : null;
+        textPaint.setTypeface(tf != null ? tf : defaultTypeface);
         textPaint.setTextSize(Math.max(12f, sizePx));
         textPaint.setColor(el.colorFrom);
         textPaint.setShadowLayer(sizePx * 0.1f, 0, sizePx * 0.04f, Color.argb(180, 0, 0, 0));

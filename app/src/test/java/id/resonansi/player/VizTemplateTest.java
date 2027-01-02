@@ -60,4 +60,18 @@ public class VizTemplateTest {
         assertEquals(1f, AudioEq.interpolateCurve(new float[]{0f, 1f}, 5f), 0.0001f);
         assertEquals(6, AudioEq.PRESET_NAMES.length);
     }
+
+    @Test
+    public void detectsGifAndSamplesFrequencyBands() {
+        assertTrue(VizTemplate.isGifSignature("GIF89a...".getBytes()));
+        assertTrue(VizTemplate.isGifSignature("GIF87a...".getBytes()));
+        assertFalse(VizTemplate.isGifSignature("PNG...".getBytes()));
+
+        float[] bands = {1.0f, 0.5f, 0.0f, 0.0f, 0.25f};
+        assertEquals(1.0f, VizRenderer.sampleBand(bands, 0f, 1f, 0, 5), 0.0001f);
+        assertEquals(0.25f, VizRenderer.sampleBand(bands, 0f, 1f, 4, 5), 0.0001f);
+        assertEquals(0.5f, VizRenderer.sampleBand(bands, 0f, 0.25f, 1, 2), 0.0001f);
+        assertEquals(3, VizTemplate.StarterScene.values().length);
+        assertEquals(4, VizTemplate.FONT_STYLES.length);
+    }
 }

@@ -20,7 +20,21 @@ public final class PlaybackService extends MediaSessionService {
         playback = Playback.acquire(this);
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, PlayerActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        session = new MediaSession.Builder(this, playback.player).setSessionActivity(open).build();
+        session = new MediaSession.Builder(this, playback.player).setSessionActivity(open)
+                .setCallback(new MediaSession.Callback() {
+                    @Override
+                    public MediaSession.ConnectionResult onConnect(MediaSession target,
+                            MediaSession.ControllerInfo controller) {
+                        // The queue is managed in the app; controllers may only drive playback.
+                        Player.Commands commands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                                .buildUpon()
+                                .removeAll(Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                                .build();
+                        return new MediaSession.ConnectionResult.AcceptedResultBuilder(target)
+                                .setAvailablePlayerCommands(commands)
+                                .build();
+                    }
+                }).build();
         addSession(session);
     }
 

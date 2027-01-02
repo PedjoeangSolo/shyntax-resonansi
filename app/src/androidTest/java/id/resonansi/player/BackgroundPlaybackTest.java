@@ -1,8 +1,11 @@
 package id.resonansi.player;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
+import android.content.ComponentName;
+import android.content.Context;
 import android.net.Uri;
 import android.os.SystemClock;
 
@@ -10,9 +13,13 @@ import androidx.lifecycle.Lifecycle;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.google.common.util.concurrent.ListenableFuture;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -20,11 +27,32 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(AndroidJUnit4.class)
 @UnstableApi
 public class BackgroundPlaybackTest {
+    @Test
+    public void controllersCannotChangeTheQueue() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        AtomicReference<ListenableFuture<MediaController>> pending = new AtomicReference<>();
+        instrumentation.runOnMainSync(() -> pending.set(new MediaController.Builder(context,
+                new SessionToken(context, new ComponentName(context, PlaybackService.class))).buildAsync()));
+        MediaController controller = pending.get().get(10, TimeUnit.SECONDS);
+        instrumentation.runOnMainSync(() -> {
+            try {
+                assertTrue(controller.isCommandAvailable(Player.COMMAND_PLAY_PAUSE));
+                assertFalse(controller.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS));
+                assertFalse(controller.isCommandAvailable(Player.COMMAND_SET_MEDIA_ITEM));
+            } finally {
+                controller.release();
+            }
+        });
+    }
+
     @Test
     public void keepsPlayingAfterTheScreenStops() throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();

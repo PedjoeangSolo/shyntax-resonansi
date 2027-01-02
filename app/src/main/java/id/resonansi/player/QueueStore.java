@@ -72,6 +72,14 @@ final class QueueStore {
                 .putLong("position", position).apply();
     }
 
+    void savePosition(String activeUri, long position) {
+        prefs.edit().putString("activeUri", activeUri).putLong("position", position).apply();
+    }
+
+    void saveModes(int repeat, boolean shuffle) {
+        prefs.edit().putInt("repeat", repeat).putBoolean("shuffle", shuffle).apply();
+    }
+
     String activeUri() {
         return prefs.getString("activeUri", "");
     }

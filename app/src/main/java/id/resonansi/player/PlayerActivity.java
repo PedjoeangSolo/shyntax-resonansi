@@ -154,6 +154,11 @@ public final class PlayerActivity extends Activity {
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     renderQueue();
                 }
+                if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)
+                        || events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
+                    renderPlaybackModes();
+                    renderPlayback();
+                }
                 if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED)
                         || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
                         || events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)

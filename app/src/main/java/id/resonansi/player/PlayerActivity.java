@@ -3,6 +3,7 @@ package id.resonansi.player;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -24,6 +25,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -89,6 +91,8 @@ public final class PlayerActivity extends Activity {
     private Button shuffle;
     private Button repeat;
     private Button sleepTimer;
+    private Dialog fullscreen;
+    private VisualizerView fullscreenView;
     private PresetStore presets;
     private PlaylistStore playlists;
     private VisualizerPreset preset;
@@ -200,6 +204,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (exportSetup != null) exportSetup.dismiss();
+        if (fullscreen != null) fullscreen.dismiss();
         presetFiles.shutdownNow();
         videoExport.dispose();
         player.removeListener(playerListener);
@@ -253,6 +258,7 @@ public final class PlayerActivity extends Activity {
         visualizer.setBackground(surface(PANEL, 0, 14));
         visualizer.setClipToOutline(true);
         hero.addView(visualizer, new LinearLayout.LayoutParams(-1, dp(226)));
+        visualizer.setOnClickListener(view -> showFullscreen());
 
         title = label("", 22, TEXT, true);
         title.setMaxLines(1);
@@ -326,17 +332,18 @@ public final class PlayerActivity extends Activity {
         });
         playbackModes.addView(shuffle, weighted());
         playbackModes.addView(repeat, weighted());
-        sleepTimer = button("Timer tidur");
-        styleButton(sleepTimer, false);
-        sleepTimer.setOnClickListener(view -> chooseSleepTimer());
-        playbackModes.addView(sleepTimer, weighted());
         addWithTop(hero, playbackModes, 6);
 
-        Button equalizer = button("Equalizer");
-        styleButton(equalizer, false);
-        equalizer.setOnClickListener(view -> showEqualizer());
-        addWithTop(hero, equalizer, 6);
-        equalizer.getLayoutParams().height = dp(48);
+        LinearLayout collections = row();
+        Button library = button("Pustaka musik");
+        styleButton(library, false);
+        library.setOnClickListener(view -> openLibrary());
+        collections.addView(library, weighted());
+        Button playlist = button("Playlist");
+        styleButton(playlist, false);
+        playlist.setOnClickListener(view -> showPlaylists());
+        collections.addView(playlist, weighted());
+        addWithTop(content, collections, 18);
 
         LinearLayout presetRow = row();
         LinearLayout presetSummary = column();
@@ -348,14 +355,32 @@ public final class PlayerActivity extends Activity {
         styleButton(edit, false);
         edit.setOnClickListener(view -> showPresets());
         presetRow.addView(edit, new LinearLayout.LayoutParams(-2, dp(48)));
-        addWithTop(content, presetRow, 18);
+        addWithTop(content, presetRow, 22);
 
+        LinearLayout lookRow = row();
         Button picture = button("Gambar latar");
         styleButton(picture, false);
         picture.setOnClickListener(view -> showBackground());
-        addWithTop(content, picture, 9);
-        picture.getLayoutParams().height = dp(48);
+        lookRow.addView(picture, weighted());
+        Button expand = button("Layar penuh");
+        styleButton(expand, false);
+        expand.setOnClickListener(view -> showFullscreen());
+        lookRow.addView(expand, weighted());
+        addWithTop(content, lookRow, 9);
 
+        addWithTop(content, label("Suara", 19, TEXT, true), 22);
+        LinearLayout soundRow = row();
+        Button equalizer = button("Equalizer");
+        styleButton(equalizer, false);
+        equalizer.setOnClickListener(view -> showEqualizer());
+        soundRow.addView(equalizer, weighted());
+        sleepTimer = button("Timer tidur");
+        styleButton(sleepTimer, false);
+        sleepTimer.setOnClickListener(view -> chooseSleepTimer());
+        soundRow.addView(sleepTimer, weighted());
+        addWithTop(content, soundRow, 9);
+
+        addWithTop(content, label("Video", 19, TEXT, true), 22);
         LinearLayout exportRow = row();
         export = button("Ekspor MP4");
         styleButton(export, true);
@@ -371,17 +396,6 @@ public final class PlayerActivity extends Activity {
         addWithTop(content, exportRow, 9);
         exportStatus = label("", 13, SECONDARY, false);
         addWithTop(content, exportStatus, 4);
-
-        LinearLayout collections = row();
-        Button library = button("Pustaka musik");
-        styleButton(library, false);
-        library.setOnClickListener(view -> openLibrary());
-        collections.addView(library, weighted());
-        Button playlist = button("Playlist");
-        styleButton(playlist, false);
-        playlist.setOnClickListener(view -> showPlaylists());
-        collections.addView(playlist, weighted());
-        addWithTop(content, collections, 18);
 
         LinearLayout queueHeader = row();
         queueHeader.addView(label("Antrean", 19, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
@@ -443,6 +457,7 @@ public final class PlayerActivity extends Activity {
         enable(next, available && player.hasNextMediaItem());
         seek.setEnabled(available && player.isCurrentMediaItemSeekable());
         visualizer.setPlaying(playing);
+        if (fullscreenView != null) fullscreenView.setPlaying(playing);
         updateProgress();
     }
 
@@ -515,6 +530,29 @@ public final class PlayerActivity extends Activity {
                 bars[band].setProgress(-minimum);
             }
         });
+    }
+
+    /** The visualizer alone on the whole screen, which stays awake until it is tapped. */
+    void showFullscreen() {
+        if (fullscreen != null) return;
+        fullscreen = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        fullscreenView = new VisualizerView(this, pcm);
+        fullscreenView.configure(preset);
+        fullscreenView.setPlaying(player.isPlaying());
+        fullscreenView.setOnClickListener(view -> fullscreen.dismiss());
+        fullscreen.setContentView(fullscreenView);
+        fullscreen.setOnDismissListener(dialog -> {
+            fullscreen = null;
+            fullscreenView = null;
+        });
+        fullscreen.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        fullscreen.show();
+        fullscreenView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    boolean fullscreenOpen() {
+        return fullscreen != null && fullscreen.isShowing();
     }
 
     private void showBackground() {

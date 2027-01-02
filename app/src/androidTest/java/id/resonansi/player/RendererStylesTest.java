@@ -45,6 +45,21 @@ public class RendererStylesTest {
         }
     }
 
+    @Test
+    public void pictureFillsTheFrameAndIsDimmed() {
+        Bitmap picture = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888);
+        picture.eraseColor(Color.RED);
+        VisualizerRenderer renderer = new VisualizerRenderer();
+        renderer.setBackgroundImage(picture, 50);
+        Bitmap frame = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888);
+        renderer.draw(new Canvas(frame), 360, 640, new VisualizerPreset("Uji", 0, 0, 0, 100),
+                new float[VisualizerRenderer.BAND_COUNT], VideoLayers.EMPTY);
+        for (int pixel : new int[]{frame.getPixel(0, 0), frame.getPixel(359, 639)}) {
+            assertTrue(Math.abs(Color.red(pixel) - 128) <= 3);
+            assertTrue(Color.green(pixel) <= 3 && Color.blue(pixel) <= 3);
+        }
+    }
+
     private static Bitmap render(VisualizerPreset preset) {
         float[] values = new float[preset.style == VisualizerPreset.WAVEFORM
                 ? VisualizerRenderer.WAVE_POINTS : VisualizerRenderer.BAND_COUNT];

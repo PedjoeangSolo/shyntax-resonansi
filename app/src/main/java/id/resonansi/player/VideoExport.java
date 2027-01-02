@@ -283,6 +283,8 @@ final class VideoExport {
             this.timeline = timeline;
             this.preset = preset;
             this.layers = layers;
+            // Taken once so the whole video keeps the same background.
+            renderer.setBackgroundImage(BackgroundImage.current(), BackgroundImage.dim());
             values = new float[timeline.valueCount()];
             bitmap = Bitmap.createBitmap(quality.pixels(aspect.width), quality.pixels(aspect.height), Bitmap.Config.ARGB_8888);
             canvas = new Canvas(bitmap);

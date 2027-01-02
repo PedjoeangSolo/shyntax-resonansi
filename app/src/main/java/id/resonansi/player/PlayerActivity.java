@@ -59,6 +59,7 @@ public final class PlayerActivity extends Activity {
     private static final int PICK_COVER = 42;
     private static final int IMPORT_PRESET = 43;
     private static final int LIBRARY_ACCESS = 44;
+    private static final int PICK_BACKGROUND = 45;
     private static final int QUEUE_ROWS = 60;
     private static final int BACKGROUND = 0xff0d131b;
     private static final int PANEL = 0xff15212d;
@@ -164,6 +165,10 @@ public final class PlayerActivity extends Activity {
             }
         };
         player.addListener(playerListener);
+        presetFiles.execute(() -> {
+            BackgroundImage.restore(getApplicationContext());
+            runOnUiThread(() -> visualizer.invalidate());
+        });
         renderPlayback();
         renderQueue();
         renderAppearance();
@@ -345,6 +350,12 @@ public final class PlayerActivity extends Activity {
         presetRow.addView(edit, new LinearLayout.LayoutParams(-2, dp(48)));
         addWithTop(content, presetRow, 18);
 
+        Button picture = button("Gambar latar");
+        styleButton(picture, false);
+        picture.setOnClickListener(view -> showBackground());
+        addWithTop(content, picture, 9);
+        picture.getLayoutParams().height = dp(48);
+
         LinearLayout exportRow = row();
         export = button("Ekspor MP4");
         styleButton(export, true);
@@ -503,6 +514,42 @@ public final class PlayerActivity extends Activity {
                 tone.setLevel(band, 0);
                 bars[band].setProgress(-minimum);
             }
+        });
+    }
+
+    private void showBackground() {
+        String[] choices = {"Pilih gambar", "Redupkan sedikit", "Redupkan sedang", "Redupkan banyak",
+                "Hapus gambar"};
+        int[] dims = {15, BackgroundImage.DEFAULT_DIM, 65};
+        new AlertDialog.Builder(this).setTitle("Gambar latar").setItems(choices, (dialog, choice) -> {
+            if (choice == 0) {
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("image/*");
+                openDocumentPicker(pick, PICK_BACKGROUND);
+                return;
+            }
+            if (choice == choices.length - 1) BackgroundImage.remove(this);
+            else BackgroundImage.setDim(this, dims[choice - 1]);
+            visualizer.invalidate();
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void chooseBackground(Uri uri) {
+        presetFiles.execute(() -> {
+            boolean chosen = true;
+            try {
+                BackgroundImage.choose(getApplicationContext(), uri);
+            } catch (IOException | RuntimeException error) {
+                Log.w("ResonansiBackground", "Unable to use the picture", error);
+                chosen = false;
+            }
+            boolean stored = chosen;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (stored) visualizer.invalidate();
+                else Toast.makeText(this, "Gambar tidak dapat dibuka.", Toast.LENGTH_LONG).show();
+            });
         });
     }
 
@@ -932,6 +979,10 @@ public final class PlayerActivity extends Activity {
         }
         if (request == PICK_COVER) {
             if (exportSetup != null && data.getData() != null) exportSetup.loadCover(data.getData());
+            return;
+        }
+        if (request == PICK_BACKGROUND) {
+            if (data.getData() != null) chooseBackground(data.getData());
             return;
         }
         if (request == IMPORT_PRESET) {

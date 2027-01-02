@@ -55,6 +55,7 @@ final class VisualizerView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (preset == null) return;
+        renderer.setBackgroundImage(BackgroundImage.current(), BackgroundImage.dim());
         boolean wave = preset.style == VisualizerPreset.WAVEFORM;
         if (playing) {
             int rate = pcm.copyTo(samples);

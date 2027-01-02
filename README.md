@@ -15,6 +15,8 @@ Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan 
 
 **Playlist** menyimpan antrean dengan sebuah nama. Playlist bisa diputar (mengganti antrean), ditambahkan ke antrean, atau dihapus.
 
+**Gambar latar** memasang gambar sendiri di belakang visualizer, pada pratinjau dan MP4, dengan tiga tingkat keredupan. Gambar ini tidak ikut dalam preset yang dibagikan maupun draf ekspor.
+
 ## Preset visualizer
 
 Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, **Orbit**, **Pulsar** (sampul bundar yang berdenyut mengikuti bass), **Cermin**, atau **Partikel**. Atur warna visualizer (termasuk **Pelangi** dan rona kustom), latar, sensitivitas, ukuran, ketebalan, dan kehalusan gerak sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.

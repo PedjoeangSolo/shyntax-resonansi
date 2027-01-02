@@ -1,5 +1,6 @@
 package id.resonansi.player;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -17,6 +18,10 @@ final class VisualizerRenderer {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path trace = new Path();
     private final float[] hsv = new float[3];
+    private final Rect imageSource = new Rect();
+    private final RectF imageBounds = new RectF();
+    private Bitmap image;
+    private int imageDim;
     private final Path coverClip = new Path();
     private final RectF coverBounds = new RectF();
     private final Rect coverSource = new Rect();
@@ -26,6 +31,12 @@ final class VisualizerRenderer {
     private int lastWidth;
     private int lastHeight;
     private int lastBackground = -1;
+
+    /** A picture that replaces the preset's gradient, or null. */
+    void setBackgroundImage(Bitmap image, int dimPercent) {
+        this.image = image;
+        imageDim = dimPercent;
+    }
 
     void draw(Canvas canvas, int width, int height, VisualizerPreset preset, float[] values, VideoLayers layers) {
         if (width == 0 || height == 0) return;
@@ -44,8 +55,11 @@ final class VisualizerRenderer {
         canvas.drawRect(0, 0, width, height, paint);
         paint.setShader(null);
 
+        if (image != null) drawImage(canvas, width, height);
+
         paint.setStrokeWidth(1);
-        paint.setColor(0x1c9fb8c7);
+        // The guide grid belongs to the plain gradient only.
+        paint.setColor(image == null ? 0x1c9fb8c7 : Color.TRANSPARENT);
         for (int column = 1; column < 9; column++) {
             float x = width * column / 9;
             canvas.drawLine(x, height * .13f, x, height * .87f, paint);
@@ -153,6 +167,21 @@ final class VisualizerRenderer {
         paint.setStrokeCap(Paint.Cap.BUTT);
         paint.setColor(Color.argb(35, 228, 242, 255));
         canvas.drawCircle(centerX, centerY, radius * .65f, paint);
+    }
+
+    /** Fills the frame with the picture, cropping whichever sides overflow. */
+    private void drawImage(Canvas canvas, int width, int height) {
+        float scale = Math.max(width / (float) image.getWidth(), height / (float) image.getHeight());
+        int cropWidth = Math.max(1, Math.min(image.getWidth(), Math.round(width / scale)));
+        int cropHeight = Math.max(1, Math.min(image.getHeight(), Math.round(height / scale)));
+        int left = (image.getWidth() - cropWidth) / 2;
+        int top = (image.getHeight() - cropHeight) / 2;
+        imageSource.set(left, top, left + cropWidth, top + cropHeight);
+        imageBounds.set(0, 0, width, height);
+        coverPaint.setAlpha(255);
+        canvas.drawBitmap(image, imageSource, imageBounds, coverPaint);
+        paint.setColor(Color.argb(imageDim * 255 / 100, 0, 0, 0));
+        canvas.drawRect(0, 0, width, height, paint);
     }
 
     /** Radial bars around a circular cover that swells with the bass. */

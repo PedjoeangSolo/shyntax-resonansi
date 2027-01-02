@@ -20,6 +20,8 @@ final class VisualizerView extends View {
     private VideoAspect aspect;
     private VideoLayers layers = VideoLayers.EMPTY;
     private boolean playing;
+    private long positionMs;
+    private long durationMs;
 
     VisualizerView(Context context, PcmWindow pcm) {
         super(context);
@@ -42,6 +44,11 @@ final class VisualizerView extends View {
         invalidate();
     }
 
+    void setPlaybackTime(long positionMs, long durationMs) {
+        this.positionMs = Math.max(0L, positionMs);
+        this.durationMs = Math.max(0L, durationMs);
+    }
+
     void setPlaying(boolean playing) {
         this.playing = playing;
         if (!playing) {
@@ -52,10 +59,16 @@ final class VisualizerView extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        renderer.release();
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (preset == null) return;
-        boolean wave = preset.style == VisualizerPreset.WAVEFORM;
+        boolean wave = preset.style == VisualizerPreset.WAVEFORM && !preset.hasVizTemplate();
         if (playing) {
             int rate = pcm.copyTo(samples);
             if (wave) {
@@ -69,7 +82,7 @@ final class VisualizerView extends View {
         }
         float[] values = wave ? waveform : smoothed;
         if (aspect == null) {
-            renderer.draw(canvas, getWidth(), getHeight(), preset, values, layers);
+            renderer.draw(getContext(), canvas, getWidth(), getHeight(), preset, values, layers, positionMs, durationMs);
         } else {
             float scale = aspect.scaleToFit(getWidth(), getHeight());
             int save = canvas.save();
@@ -77,7 +90,7 @@ final class VisualizerView extends View {
                     (getHeight() - aspect.height * scale) / 2);
             canvas.scale(scale, scale);
             canvas.clipRect(0, 0, aspect.width, aspect.height);
-            renderer.draw(canvas, aspect.width, aspect.height, preset, values, layers);
+            renderer.draw(getContext(), canvas, aspect.width, aspect.height, preset, values, layers, positionMs, durationMs);
             canvas.restoreToCount(save);
         }
         if (playing) postInvalidateDelayed(32);

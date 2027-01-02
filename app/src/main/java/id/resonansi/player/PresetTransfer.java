@@ -21,21 +21,30 @@ final class PresetTransfer {
     private static final String FORMAT = "resonansi-preset";
     private static final int VERSION = 1;
     private static final int MAX_FILE_BYTES = 16 * 1024;
+    private static final int MAX_VIZ_FILE_BYTES = 48 * 1024 * 1024;
 
     static Intent shareIntent(Context context, VisualizerPreset preset) throws IOException {
         File directory = new File(context.getCacheDir(), "shared-presets");
         if (!directory.isDirectory() && !directory.mkdir()) throw new IOException("Cannot create preset directory");
-        File file = File.createTempFile("resonansi-preset-", ".json", directory);
-        try (FileOutputStream output = new FileOutputStream(file)) {
-            JSONObject payload = new JSONObject().put("format", FORMAT).put("version", VERSION)
-                    .put("preset", preset.toJson());
-            output.write(payload.toString(2).getBytes(StandardCharsets.UTF_8));
-        } catch (JSONException error) {
-            throw new IOException("Cannot serialize preset", error);
+        File file;
+        String mimeType;
+        if (preset.hasVizTemplate()) {
+            file = VizTemplate.exportZipArchive(context, preset, directory);
+            mimeType = "application/octet-stream";
+        } else {
+            file = File.createTempFile("resonansi-preset-", ".json", directory);
+            try (FileOutputStream output = new FileOutputStream(file)) {
+                JSONObject payload = new JSONObject().put("format", FORMAT).put("version", VERSION)
+                        .put("preset", preset.toJson());
+                output.write(payload.toString(2).getBytes(StandardCharsets.UTF_8));
+            } catch (JSONException error) {
+                throw new IOException("Cannot serialize preset", error);
+            }
+            mimeType = "application/json";
         }
 
         Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".presets", file);
-        Intent share = new Intent(Intent.ACTION_SEND).setType("application/json")
+        Intent share = new Intent(Intent.ACTION_SEND).setType(mimeType)
                 .putExtra(Intent.EXTRA_STREAM, uri)
                 .putExtra(Intent.EXTRA_TITLE, preset.name)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -47,13 +56,22 @@ final class PresetTransfer {
         try (InputStream input = context.getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("Cannot open preset");
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] buffer = new byte[2048];
+            byte[] buffer = new byte[8192];
             int count;
             while ((count = input.read(buffer)) != -1) {
-                if (bytes.size() + count > MAX_FILE_BYTES) throw new IOException("Preset file is too large");
+                if (bytes.size() + count > MAX_VIZ_FILE_BYTES) throw new IOException("Preset file is too large");
                 bytes.write(buffer, 0, count);
             }
-            return parse(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+            byte[] raw = bytes.toByteArray();
+            if (VizTemplate.isZipSignature(raw)) {
+                return VizTemplate.importFromBytes(context, uri, raw);
+            }
+            String text = new String(raw, StandardCharsets.UTF_8);
+            if (VizTemplate.looksLikeAveeSceneJson(text)) {
+                return VizTemplate.importFromBytes(context, uri, raw);
+            }
+            if (raw.length > MAX_FILE_BYTES) throw new IOException("Preset file is too large");
+            return parse(text);
         } catch (JSONException error) {
             throw new IOException("Invalid preset file", error);
         }

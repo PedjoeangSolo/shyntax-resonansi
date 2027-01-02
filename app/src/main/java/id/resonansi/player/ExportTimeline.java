@@ -15,6 +15,7 @@ import java.util.Arrays;
 @UnstableApi
 final class ExportTimeline implements TeeAudioProcessor.AudioBufferSink, Closeable {
     static final int FPS = 30;
+    private final int fps;
     private final RandomAccessFile data;
     private final PcmWindow window = new PcmWindow();
     private final Spectrum spectrum = new Spectrum();
@@ -30,6 +31,11 @@ final class ExportTimeline implements TeeAudioProcessor.AudioBufferSink, Closeab
     private IOException failure;
 
     ExportTimeline(File file, int style) throws IOException {
+        this(file, style, FPS);
+    }
+
+    ExportTimeline(File file, int style, int fps) throws IOException {
+        this.fps = Math.max(15, Math.min(60, fps));
         data = new RandomAccessFile(file, "rw");
         waveform = style == VisualizerPreset.WAVEFORM;
         frame = new byte[waveform ? VisualizerRenderer.WAVE_POINTS : VisualizerRenderer.BAND_COUNT];
@@ -58,7 +64,7 @@ final class ExportTimeline implements TeeAudioProcessor.AudioBufferSink, Closeab
         int end = input.limit();
         try {
             while (end - input.position() >= frameBytes) {
-                long boundary = ((frameCount + 1) * rate + FPS - 1) / FPS;
+                long boundary = ((frameCount + 1) * rate + fps - 1) / fps;
                 int frames = (int) Math.min((end - input.position()) / frameBytes, boundary - sampleCount);
                 input.limit(input.position() + frames * frameBytes);
                 window.append(input, channels);
@@ -75,13 +81,13 @@ final class ExportTimeline implements TeeAudioProcessor.AudioBufferSink, Closeab
     synchronized long finish() throws IOException {
         if (failure != null) throw failure;
         if (sampleCount == 0) throw new IOException("Audio tidak memiliki sampel yang dapat diputar");
-        if (frameCount == 0 || sampleCount > (frameCount * rate + FPS - 1) / FPS) writeFrame();
+        if (frameCount == 0 || sampleCount > (frameCount * rate + fps - 1) / fps) writeFrame();
         return (sampleCount * 1000 + rate - 1) / rate;
     }
 
     synchronized void read(long timestampUs, float[] destination) throws IOException {
         // The frame timestamp is rounded down by the image loader.
-        long index = (timestampUs * FPS + 500_000) / 1_000_000;
+        long index = (timestampUs * fps + 500_000) / 1_000_000;
         if (frameCount == 0) {
             Arrays.fill(destination, 0);
             return;

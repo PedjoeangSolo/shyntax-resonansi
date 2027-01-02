@@ -29,9 +29,9 @@
     <string name="export_ready">Video siap disimpan.</string>
     <string name="export_saving">Menyimpan video…</string>
     <string name="export_empty">Tambahkan audio ke antrean untuk mengekspor.</string>
-    <string name="export_format">9:16, 1:1, atau 16:9 · 30 fps</string>
+    <string name="export_format">9:16, 1:1, atau 16:9 · 30/60 fps</string>
     <string name="export_continue">Lanjut</string>
-    <string name="export_resolution">%1$d × %2$d · 30 fps</string>
+    <string name="export_resolution">%1$d × %2$d · %3$d fps</string>
     <string name="export_loading_audio">Membaca audio…</string>
     <string name="export_clip_instruction">Geser titik mulai dan akhir untuk memotong audio.</string>
     <string name="export_clip_full_only">Trek ini hanya dapat diekspor utuh.</string>
@@ -44,9 +44,9 @@
     <string name="export_pause_clip">Jeda pratinjau</string>
     <string name="export_preview_error">Audio gagal diputar di pratinjau.</string>
     <string name="preset_share">Bagikan preset</string>
-    <string name="preset_import">Impor preset</string>
+    <string name="preset_import">Impor preset / .viz</string>
     <string name="preset_imported">Preset diimpor dan digunakan.</string>
-    <string name="preset_import_error">File ini bukan preset Resonansi yang didukung.</string>
+    <string name="preset_import_error">File ini bukan preset Resonansi atau template Avee (.viz) yang didukung.</string>
     <string name="preset_share_error">Preset gagal dibagikan.</string>
     <string name="document_picker_unavailable">Pemilih file tidak tersedia.</string>
     <string name="layer_edit">Edit layer</string>
@@ -66,4 +66,20 @@
     <string name="resume_draft">Lanjutkan draf</string>
     <string name="draft_save_error">Draf gagal disimpan.</string>
     <string name="export_estimate">%1$s · Perkiraan %2$.2f MB</string>
+    <string name="viz_layers_edit">Edit layer .viz</string>
+    <string name="viz_layers_add">+ Tambah elemen / efek</string>
+    <string name="viz_layers_toggle">Tampilkan / sembunyikan</string>
+    <string name="viz_layers_up">Pindah ke atas</string>
+    <string name="viz_layers_down">Pindah ke bawah</string>
+    <string name="viz_layers_remove">Hapus layer</string>
+    <string name="viz_layers_saved">Perubahan layer .viz disimpan.</string>
+    <string name="viz_layers_error">Gagal menyimpan perubahan layer .viz.</string>
+    <string name="viz_scene_new">Buat scene .viz</string>
+    <string name="viz_scene_default_name">Scene kustom</string>
+    <string name="viz_layer_properties">Edit properti</string>
+    <string name="viz_layer_image">Ganti gambar</string>
+    <string name="viz_layer_strength">Intensitas %1$d%%</string>
+    <string name="viz_layer_scale">Skala %1$d%%</string>
+    <string name="viz_layer_beat">Reaksi beat %1$d%%</string>
+    <string name="viz_layer_text">Teks ({Title}, {TimeCurrent})</string>
 </resources>

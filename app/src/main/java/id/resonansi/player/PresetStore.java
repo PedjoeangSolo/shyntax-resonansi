@@ -11,11 +11,18 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class PresetStore {
+    private final Context appContext;
     private final SharedPreferences prefs;
     private final List<VisualizerPreset> saved = new ArrayList<>();
 
     PresetStore(Context context) {
-        prefs = context.getSharedPreferences("resonansi_presets", Context.MODE_PRIVATE);
+        appContext = context.getApplicationContext();
+        prefs = appContext.getSharedPreferences("resonansi_presets", Context.MODE_PRIVATE);
+        if (!prefs.contains("presets")) {
+            for (VisualizerPreset preset : VisualizerPreset.BUILT_IN) saved.add(preset);
+            persist();
+            return;
+        }
         try {
             JSONArray array = new JSONArray(prefs.getString("presets", "[]"));
             for (int i = 0; i < array.length(); i++) {
@@ -50,8 +57,18 @@ final class PresetStore {
     }
 
     void delete(int index) {
-        saved.remove(index);
+        VisualizerPreset removed = saved.remove(index);
         persist();
+        if (removed.hasVizTemplate()) {
+            boolean stillUsed = false;
+            for (VisualizerPreset item : saved) {
+                if (removed.vizTemplate.equals(item.vizTemplate)) {
+                    stillUsed = true;
+                    break;
+                }
+            }
+            if (!stillUsed) VizTemplate.delete(appContext, removed.vizTemplate);
+        }
     }
 
     private void persist() {

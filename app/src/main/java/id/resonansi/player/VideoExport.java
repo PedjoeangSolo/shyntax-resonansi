@@ -95,7 +95,8 @@ final class VideoExport {
             audio = new File(directory, "audio.m4a");
             background = new File(directory, "background.png");
             result = new File(directory, "resonansi.mp4");
-            timeline = new ExportTimeline(new File(directory, "frames"), preset.style);
+            timeline = new ExportTimeline(new File(directory, "frames"),
+                    preset.hasVizTemplate() ? VisualizerPreset.SPECTRUM : preset.style, quality.fps);
 
             EditedMediaItem item = new EditedMediaItem.Builder(clip.applyTo(MediaItem.fromUri(source)))
                     .setRemoveVideo(true)
@@ -136,9 +137,10 @@ final class VideoExport {
         EditedMediaItem video = new EditedMediaItem.Builder(new MediaItem.Builder()
                 .setUri(Uri.fromFile(background)).setMimeType(MimeTypes.IMAGE_PNG)
                 .setImageDurationMs(durationMs).build())
-                .setFrameRate(ExportTimeline.FPS)
+                .setFrameRate(quality.fps)
                 .setEffects(new Effects(Collections.emptyList(), Collections.singletonList(
-                        new OverlayEffect(Collections.singletonList(new TimelineOverlay(timeline, preset, aspect, layers, quality))))))
+                        new OverlayEffect(Collections.singletonList(
+                                new TimelineOverlay(context, timeline, preset, aspect, layers, quality, durationMs))))))
                 .build();
         EditedMediaItem soundtrack = new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audio)))
                 .setRemoveVideo(true)
@@ -271,18 +273,23 @@ final class VideoExport {
     }
 
     private static final class TimelineOverlay extends BitmapOverlay {
+        private final Context context;
         private final ExportTimeline timeline;
         private final VisualizerPreset preset;
         private final float[] values;
         private final VideoLayers layers;
+        private final long durationMs;
         private final Bitmap bitmap;
         private final Canvas canvas;
         private final VisualizerRenderer renderer = new VisualizerRenderer();
 
-        TimelineOverlay(ExportTimeline timeline, VisualizerPreset preset, VideoAspect aspect, VideoLayers layers, ExportQuality quality) {
+        TimelineOverlay(Context context, ExportTimeline timeline, VisualizerPreset preset,
+                VideoAspect aspect, VideoLayers layers, ExportQuality quality, long durationMs) {
+            this.context = context;
             this.timeline = timeline;
             this.preset = preset;
             this.layers = layers;
+            this.durationMs = durationMs;
             values = new float[timeline.valueCount()];
             bitmap = Bitmap.createBitmap(quality.pixels(aspect.width), quality.pixels(aspect.height), Bitmap.Config.ARGB_8888);
             canvas = new Canvas(bitmap);
@@ -295,7 +302,8 @@ final class VideoExport {
             } catch (IOException error) {
                 throw new VideoFrameProcessingException(error);
             }
-            renderer.draw(canvas, bitmap.getWidth(), bitmap.getHeight(), preset, values, layers);
+            renderer.draw(context, canvas, bitmap.getWidth(), bitmap.getHeight(), preset, values,
+                    layers, presentationTimeUs / 1000L, durationMs);
             return bitmap;
         }
 
@@ -304,6 +312,7 @@ final class VideoExport {
             try {
                 super.release();
             } finally {
+                renderer.release();
                 bitmap.recycle();
             }
         }

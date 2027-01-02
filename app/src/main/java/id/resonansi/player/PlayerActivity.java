@@ -54,6 +54,7 @@ public final class PlayerActivity extends Activity {
     private static final int SAVE_VIDEO = 41;
     private static final int PICK_COVER = 42;
     private static final int IMPORT_PRESET = 43;
+    private static final int PICK_VIZ_IMAGE = 44;
     private static final int BACKGROUND = 0xff0d131b;
     private static final int PANEL = 0xff15212d;
     private static final int BORDER = 0xff283a4b;
@@ -61,6 +62,9 @@ public final class PlayerActivity extends Activity {
     private static final int SECONDARY = 0xffa7bac8;
     private static final int ACCENT = 0xffcdfa79;
     private final ExecutorService presetFiles = Executors.newSingleThreadExecutor();
+    private VisualizerPreset pendingVizPreset;
+    private List<org.json.JSONObject> pendingVizLayers;
+    private int pendingVizLayerIndex = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final PcmWindow pcm = new PcmWindow();
     private List<QueueStore.Track> tracks;
@@ -358,6 +362,7 @@ public final class PlayerActivity extends Activity {
     private void updateProgress() {
         long duration = player.getDuration();
         long position = player.getCurrentPosition();
+        visualizer.setPlaybackTime(position, duration == C.TIME_UNSET ? 0L : duration);
         total.setText(duration == C.TIME_UNSET ? "–:––" : time(duration));
         if (seeking) return;
         elapsed.setText(time(position));
@@ -431,10 +436,11 @@ public final class PlayerActivity extends Activity {
 
     private void showPresets() {
         List<VisualizerPreset> saved = presets.presets();
-        String[] names = new String[saved.size() + 2];
+        String[] names = new String[saved.size() + 3];
         names[0] = getString(R.string.preset_new);
-        names[1] = getString(R.string.preset_import);
-        for (int i = 0; i < saved.size(); i++) names[i + 2] = saved.get(i).name;
+        names[1] = getString(R.string.viz_scene_new);
+        names[2] = getString(R.string.preset_import);
+        for (int i = 0; i < saved.size(); i++) names[i + 3] = saved.get(i).name;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.preset_manage)
                 .setItems(names, (dialog, choice) -> {
@@ -444,28 +450,396 @@ public final class PlayerActivity extends Activity {
                                 preset.background, preset.response);
                         editPreset(-1, current);
                     } else if (choice == 1) {
+                        createNewVizScene();
+                    } else if (choice == 2) {
                         openPresetFile();
                     } else {
-                        showPresetActions(choice - 2, saved.get(choice - 2));
+                        showPresetActions(choice - 3, saved.get(choice - 3));
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
+    private void createNewVizScene() {
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setText(R.string.viz_scene_default_name);
+        input.setHint(R.string.preset_name);
+        int pad = dp(20);
+        LinearLayout box = column();
+        box.setPadding(pad, dp(8), pad, dp(8));
+        box.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.viz_scene_new)
+                .setView(box)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.preset_save, (dialog, which) -> {
+                    String title = input.getText().toString().trim();
+                    if (title.isEmpty()) title = getString(R.string.viz_scene_default_name);
+                    try {
+                        VisualizerPreset created = VizTemplate.createNewScene(this, title);
+                        presets.save(-1, created);
+                        applyPreset(created);
+                        editVizLayers(created);
+                    } catch (IOException error) {
+                        Toast.makeText(this, R.string.viz_layers_error, Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
     private void showPresetActions(int index, VisualizerPreset selected) {
-        String[] actions = {getString(R.string.preset_apply), getString(R.string.preset_edit),
-                getString(R.string.preset_share), getString(R.string.preset_delete)};
+        boolean isViz = selected.hasVizTemplate();
+        String[] actions = isViz
+                ? new String[]{getString(R.string.preset_apply), getString(R.string.viz_layers_edit),
+                        getString(R.string.preset_edit), getString(R.string.preset_share),
+                        getString(R.string.preset_delete)}
+                : new String[]{getString(R.string.preset_apply), getString(R.string.preset_edit),
+                        getString(R.string.preset_share), getString(R.string.preset_delete)};
         new AlertDialog.Builder(this).setTitle(selected.name).setItems(actions, (dialog, choice) -> {
-            if (choice == 0) applyPreset(selected);
-            else if (choice == 1) editPreset(index, selected);
-            else if (choice == 2) sharePreset(selected);
-            else new AlertDialog.Builder(this)
-                    .setMessage(getString(R.string.preset_delete_prompt, selected.name))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.preset_delete, (confirm, button) -> presets.delete(index))
-                    .show();
+            if (choice == 0) {
+                applyPreset(selected);
+            } else if (isViz && choice == 1) {
+                editVizLayers(selected);
+            } else {
+                int mapped = isViz ? choice - 1 : choice;
+                if (mapped == 1) editPreset(index, selected);
+                else if (mapped == 2) sharePreset(selected);
+                else new AlertDialog.Builder(this)
+                        .setMessage(getString(R.string.preset_delete_prompt, selected.name))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.preset_delete, (confirm, button) -> presets.delete(index))
+                        .show();
+            }
         }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void editVizLayers(VisualizerPreset selected) {
+        VizTemplate template = VizTemplate.loadForEditor(this, selected.vizTemplate);
+        if (template == null) {
+            Toast.makeText(this, R.string.viz_layers_error, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<org.json.JSONObject> rawLayers = new ArrayList<>();
+        for (VizTemplate.Element el : template.elements) {
+            if (el.rawJson != null) rawLayers.add(el.rawJson);
+        }
+        showVizLayerList(selected, template.elements, rawLayers);
+    }
+
+    private void showVizLayerList(VisualizerPreset selected, List<VizTemplate.Element> elements,
+            List<org.json.JSONObject> rawLayers) {
+        String[] rows = new String[rawLayers.size() + 1];
+        rows[0] = getString(R.string.viz_layers_add);
+        for (int i = 0; i < rawLayers.size(); i++) {
+            org.json.JSONObject obj = rawLayers.get(i);
+            org.json.JSONObject vis = obj.optJSONObject("visible");
+            boolean shown = vis == null || vis.optInt("v", 1) != 0;
+            String label = obj.optString("_name", obj.optString("objType", "Layer"));
+            rows[i + 1] = (shown ? "[✓] " : "[ ] ") + label;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(selected.name + " · " + getString(R.string.viz_layers_edit))
+                .setItems(rows, (dialog, which) -> {
+                    if (which == 0) {
+                        showAddVizLayerDialog(selected, elements, rawLayers);
+                    } else {
+                        showSingleVizLayerActions(selected, elements, rawLayers, which - 1);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showAddVizLayerDialog(VisualizerPreset selected, List<VizTemplate.Element> elements,
+            List<org.json.JSONObject> rawLayers) {
+        VizTemplate.Type[] types = {
+                VizTemplate.Type.RGB_SPLIT, VizTemplate.Type.MOTION_BLUR, VizTemplate.Type.BLUR,
+                VizTemplate.Type.MIRROR, VizTemplate.Type.PARTICLES, VizTemplate.Type.BARS,
+                VizTemplate.Type.IMAGE, VizTemplate.Type.TEXT
+        };
+        String[] labels = {
+                "RGB Split Glitch", "Motion Blur", "Blur Effect", "Mirror Effect",
+                "Partikel Bara", "Spektrum Bars", "Sampul Putar (Circle Mask)", "Judul & Waktu ({TimeCurrent})"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.viz_layers_add)
+                .setItems(labels, (dialog, which) -> {
+                    rawLayers.add(VizTemplate.createDefaultElementJson(types[which]));
+                    saveVizLayerEdits(selected, rawLayers);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showSingleVizLayerActions(VisualizerPreset selected, List<VizTemplate.Element> elements,
+            List<org.json.JSONObject> rawLayers, int idx) {
+        org.json.JSONObject target = rawLayers.get(idx);
+        String objType = target.optString("objType", "");
+        boolean hasImage = "Image".equals(objType) || "Particles".equals(objType);
+        List<String> opts = new ArrayList<>();
+        opts.add(getString(R.string.viz_layer_properties));
+        if (hasImage) opts.add(getString(R.string.viz_layer_image));
+        opts.add(getString(R.string.viz_layers_toggle));
+        opts.add(getString(R.string.viz_layers_up));
+        opts.add(getString(R.string.viz_layers_down));
+        opts.add(getString(R.string.viz_layers_remove));
+
+        String title = target.optString("_name", objType.isEmpty() ? "Layer" : objType);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(opts.toArray(new String[0]), (dialog, choice) -> {
+                    if (choice == 0) {
+                        editVizLayerProperties(selected, rawLayers, idx);
+                        return;
+                    }
+                    int offset = hasImage ? 1 : 0;
+                    if (hasImage && choice == 1) {
+                        pendingVizPreset = selected;
+                        pendingVizLayers = rawLayers;
+                        pendingVizLayerIndex = idx;
+                        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        picker.addCategory(Intent.CATEGORY_OPENABLE);
+                        picker.setType("image/*");
+                        openDocumentPicker(picker, PICK_VIZ_IMAGE);
+                        return;
+                    }
+                    int action = choice - offset;
+                    if (action == 1) {
+                        try {
+                            org.json.JSONObject vis = target.optJSONObject("visible");
+                            boolean shown = vis == null || vis.optInt("v", 1) != 0;
+                            target.put("visible", new org.json.JSONObject().put("v", shown ? 0 : 1));
+                        } catch (org.json.JSONException ignored) {
+                            return;
+                        }
+                    } else if (action == 2 && idx > 0) {
+                        rawLayers.set(idx, rawLayers.get(idx - 1));
+                        rawLayers.set(idx - 1, target);
+                    } else if (action == 3 && idx < rawLayers.size() - 1) {
+                        rawLayers.set(idx, rawLayers.get(idx + 1));
+                        rawLayers.set(idx + 1, target);
+                    } else if (action == 4 && rawLayers.size() > 1) {
+                        rawLayers.remove(idx);
+                    }
+                    saveVizLayerEdits(selected, rawLayers);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void editVizLayerProperties(VisualizerPreset selected, List<org.json.JSONObject> rawLayers, int idx) {
+        org.json.JSONObject target = rawLayers.get(idx);
+        String objType = target.optString("objType", "");
+        String title = target.optString("_name", objType);
+
+        if ("MirrorEffect".equals(objType)) {
+            String[] modes = {"Horizontal", "Vertical", "Quad"};
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setItems(modes, (dialog, which) -> {
+                        try {
+                            target.put("mirrorMode", new org.json.JSONObject().put("v", modes[which]));
+                            saveVizLayerEdits(selected, rawLayers);
+                        } catch (org.json.JSONException ignored) {}
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
+
+        LinearLayout form = column();
+        form.setPadding(dp(20), dp(10), dp(20), dp(10));
+
+        if ("Text".equals(objType)) {
+            TextView hint = label(getString(R.string.viz_layer_text), 13, SECONDARY, true);
+            form.addView(hint);
+            EditText textInput = new EditText(this);
+            textInput.setSingleLine();
+            org.json.JSONObject curText = target.optJSONObject("text");
+            textInput.setText(curText != null ? curText.optString("v", "{Title}") : "{Title}");
+            form.addView(textInput, new LinearLayout.LayoutParams(-1, -2));
+
+            TextView sizeLabel = label("", 13, SECONDARY, true);
+            addWithTop(form, sizeLabel, 10);
+            SeekBar sizeBar = new SeekBar(this);
+            sizeBar.setMax(90);
+            org.json.JSONObject curSize = target.optJSONObject("fontSize");
+            int initSize = curSize != null ? Math.max(14, Math.min(104, (int) Math.round(curSize.optDouble("v", 32)))) : 32;
+            sizeBar.setProgress(initSize - 14);
+            sizeLabel.setText(getString(R.string.viz_layer_scale, initSize));
+            sizeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                    sizeLabel.setText(getString(R.string.viz_layer_scale, v + 14));
+                }
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) {}
+            });
+            form.addView(sizeBar, new LinearLayout.LayoutParams(-1, dp(40)));
+
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setView(form)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.preset_save, (d, w) -> {
+                        try {
+                            String txt = textInput.getText().toString().trim();
+                            if (!txt.isEmpty()) target.put("text", new org.json.JSONObject().put("v", txt));
+                            target.put("fontSize", new org.json.JSONObject().put("v", sizeBar.getProgress() + 14));
+                            saveVizLayerEdits(selected, rawLayers);
+                        } catch (org.json.JSONException ignored) {}
+                    })
+                    .show();
+            return;
+        }
+
+        if ("BlurEffect".equals(objType) || "MotionBlurEffect".equals(objType) || "RgbSplitEffect".equals(objType)) {
+            String key = "BlurEffect".equals(objType) ? "blurRadius" : "amount";
+            org.json.JSONObject cur = target.optJSONObject(key);
+            int initPct = cur != null ? Math.max(10, Math.min(100, (int) Math.round(cur.optDouble("v", 0.5) * 100))) : 50;
+            TextView strengthLabel = label(getString(R.string.viz_layer_strength, initPct), 13, SECONDARY, true);
+            form.addView(strengthLabel);
+            SeekBar bar = new SeekBar(this);
+            bar.setMax(90);
+            bar.setProgress(initPct - 10);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                    strengthLabel.setText(getString(R.string.viz_layer_strength, v + 10));
+                }
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) {}
+            });
+            form.addView(bar, new LinearLayout.LayoutParams(-1, dp(40)));
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setView(form)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.preset_save, (d, w) -> {
+                        try {
+                            double value = (bar.getProgress() + 10) / 100.0;
+                            target.put(key, new org.json.JSONObject().put("v", value));
+                            saveVizLayerEdits(selected, rawLayers);
+                        } catch (org.json.JSONException ignored) {}
+                    })
+                    .show();
+            return;
+        }
+
+        // Image / Bars / Particles: scale & beat reactivity
+        org.json.JSONObject curScale = target.optJSONObject("scale");
+        float[] sc = curScale != null ? VizTemplate.parseVec2(curScale.optString("v", "0.7 0.7"), 0.7f, 0.7f) : new float[]{0.7f, 0.7f};
+        int initScale = Math.max(20, Math.min(160, Math.round(sc[0] * 100f)));
+        TextView scaleLabel = label(getString(R.string.viz_layer_scale, initScale), 13, SECONDARY, true);
+        form.addView(scaleLabel);
+        SeekBar scaleBar = new SeekBar(this);
+        scaleBar.setMax(140);
+        scaleBar.setProgress(initScale - 20);
+        scaleBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                scaleLabel.setText(getString(R.string.viz_layer_scale, v + 20));
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        form.addView(scaleBar, new LinearLayout.LayoutParams(-1, dp(40)));
+
+        org.json.JSONObject curBeat = target.optJSONObject("measureScale");
+        int initBeat = 0;
+        if (curBeat != null && curBeat.optJSONObject("A") != null) {
+            initBeat = Math.max(0, Math.min(150, (int) Math.round(curBeat.optJSONObject("A").optDouble("v", 0.0) * 100)));
+        }
+        TextView beatLabel = label(getString(R.string.viz_layer_beat, initBeat), 13, SECONDARY, true);
+        addWithTop(form, beatLabel, 8);
+        SeekBar beatBar = new SeekBar(this);
+        beatBar.setMax(150);
+        beatBar.setProgress(initBeat);
+        beatBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean f) {
+                beatLabel.setText(getString(R.string.viz_layer_beat, v));
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        form.addView(beatBar, new LinearLayout.LayoutParams(-1, dp(40)));
+
+        Spinner colorPicker = null;
+        if ("Bars".equals(objType) || "Particles".equals(objType)) {
+            colorPicker = presetField(form, R.string.preset_color, VisualizerPreset.COLORS, 0);
+        }
+        Spinner finalColorPicker = colorPicker;
+
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(form)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.preset_save, (d, w) -> {
+                    try {
+                        float sv = (scaleBar.getProgress() + 20) / 100f;
+                        String sText = String.format(Locale.US, "%.2f %.2f", sv, sv);
+                        target.put("scale", new org.json.JSONObject().put("v", sText));
+                        double bv = beatBar.getProgress() / 100.0;
+                        target.put("measureScale", new org.json.JSONObject()
+                                .put("measureWhat", new org.json.JSONObject().put("v", bv > 0.01 ? "Beat" : "Nothing"))
+                                .put("A", new org.json.JSONObject().put("v", bv)));
+                        if (finalColorPicker != null) {
+                            int tint = VisualizerPreset.TINTS[finalColorPicker.getSelectedItemPosition()];
+                            if ("Bars".equals(objType)) {
+                                org.json.JSONObject seg = target.optJSONObject("Segment1");
+                                if (seg == null) seg = new org.json.JSONObject().put("v", "RoundBars");
+                                seg.put("colorFrom", new org.json.JSONObject().put("v", tint));
+                                seg.put("colorTo", new org.json.JSONObject().put("v", tint));
+                                target.put("Segment1", seg);
+                            } else if ("Particles".equals(objType)) {
+                                target.put("ColorFrom", new org.json.JSONObject().put("v", tint));
+                            }
+                        }
+                        saveVizLayerEdits(selected, rawLayers);
+                    } catch (org.json.JSONException ignored) {}
+                })
+                .show();
+    }
+
+    private void replaceVizLayerImage(Uri imageUri) {
+        VisualizerPreset targetPreset = pendingVizPreset;
+        List<org.json.JSONObject> layers = pendingVizLayers;
+        int idx = pendingVizLayerIndex;
+        pendingVizPreset = null;
+        pendingVizLayers = null;
+        pendingVizLayerIndex = -1;
+        if (targetPreset == null || layers == null || idx < 0 || idx >= layers.size()) return;
+        presetFiles.execute(() -> {
+            try {
+                String ref = VizTemplate.importImageAsset(this, targetPreset.vizTemplate, imageUri);
+                layers.get(idx).put("customImage", new org.json.JSONObject().put("v", ref));
+                VizTemplate.saveEditedElements(this, targetPreset.vizTemplate, layers);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (targetPreset.vizTemplate.equals(preset.vizTemplate)) visualizer.invalidate();
+                    Toast.makeText(this, R.string.viz_layers_saved, Toast.LENGTH_SHORT).show();
+                    editVizLayers(targetPreset);
+                });
+            } catch (IOException | org.json.JSONException | RuntimeException error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, R.string.viz_layers_error, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void saveVizLayerEdits(VisualizerPreset selected, List<org.json.JSONObject> rawLayers) {
+        try {
+            VizTemplate.saveEditedElements(this, selected.vizTemplate, rawLayers);
+            if (selected.vizTemplate.equals(preset.vizTemplate)) {
+                visualizer.invalidate();
+            }
+            Toast.makeText(this, R.string.viz_layers_saved, Toast.LENGTH_SHORT).show();
+            editVizLayers(selected);
+        } catch (IOException error) {
+            Toast.makeText(this, R.string.viz_layers_error, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void sharePreset(VisualizerPreset selected) {
@@ -481,8 +855,6 @@ public final class PlayerActivity extends Activity {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         picker.addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType("*/*");
-        picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain",
-                "application/octet-stream"});
         openDocumentPicker(picker, IMPORT_PRESET);
     }
 
@@ -535,7 +907,7 @@ public final class PlayerActivity extends Activity {
         amount.setProgress(selected.response - VisualizerPreset.MIN_RESPONSE);
         form.addView(amount, new LinearLayout.LayoutParams(-1, dp(42)));
         Runnable update = () -> {
-            VisualizerPreset draft = draftPreset(name, style, tint, background, amount);
+            VisualizerPreset draft = draftPreset(name, style, tint, background, amount, selected.vizTemplate);
             response.setText(getString(R.string.preset_response, draft.response));
             preview.configure(draft);
         };
@@ -574,7 +946,7 @@ public final class PlayerActivity extends Activity {
         dialog.setOnDismissListener(ignored -> preview.setPlaying(false));
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            VisualizerPreset draft = draftPreset(name, style, tint, background, amount);
+            VisualizerPreset draft = draftPreset(name, style, tint, background, amount, selected.vizTemplate);
             if (draft.name.isEmpty()) {
                 name.setError(getString(R.string.preset_name_required));
                 return;
@@ -600,10 +972,10 @@ public final class PlayerActivity extends Activity {
     }
 
     private static VisualizerPreset draftPreset(EditText name, Spinner style, Spinner tint,
-            Spinner background, SeekBar response) {
+            Spinner background, SeekBar response, String vizTemplate) {
         return new VisualizerPreset(name.getText().toString().trim(), style.getSelectedItemPosition(),
                 tint.getSelectedItemPosition(), background.getSelectedItemPosition(),
-                response.getProgress() + VisualizerPreset.MIN_RESPONSE);
+                response.getProgress() + VisualizerPreset.MIN_RESPONSE, vizTemplate);
     }
 
     private void chooseExportTrack() {
@@ -772,6 +1144,10 @@ public final class PlayerActivity extends Activity {
         }
         if (request == IMPORT_PRESET) {
             if (data.getData() != null) importPreset(data.getData());
+            return;
+        }
+        if (request == PICK_VIZ_IMAGE) {
+            if (data.getData() != null) replaceVizLayerImage(data.getData());
             return;
         }
         if (request != PICK_AUDIO) return;

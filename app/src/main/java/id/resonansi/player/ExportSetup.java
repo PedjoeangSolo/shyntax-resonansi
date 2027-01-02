@@ -283,7 +283,7 @@ final class ExportSetup {
     private void updateEstimate() {
         long lengthMs = durationMs > 0 ? position(end) - position(start) : sourceDurationMs;
         String resolution = activity.getString(R.string.export_resolution, quality.pixels(aspect.width),
-                quality.pixels(aspect.height));
+                quality.pixels(aspect.height), quality.fps);
         dimensions.setText(lengthMs > 0
                 ? activity.getString(R.string.export_estimate, resolution,
                         quality.estimatedMegabytes(lengthMs)) : resolution);

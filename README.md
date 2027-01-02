@@ -13,9 +13,9 @@ Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan 
 
 ## Preset visualizer
 
-Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, atau **Orbit**. Atur warna visualizer, latar, dan sensitivitas sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.
+Buka **Kelola preset** untuk memilih salah satu preset bawaan (**Limau Studio**, **Gelombang Sian**, **Orbit Malam**, **Cermin Neon**, **Denyut Senja**, **Pita Zamrud**) atau pilih **Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, **Orbit**, **Cermin**, **Denyut**, atau **Pita**. Atur warna visualizer, latar, dan sensitivitas sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.
 
-Untuk berbagi, pilih preset yang tersimpan lalu tekan **Bagikan preset**. Android membuka menu berbagi untuk file JSON. Penerima dapat memakai **Kelola preset → Impor preset** untuk menyimpan dan menerapkannya. File berbagi berisi pengaturan visualizer. Sampul dan judul dipilih untuk masing-masing ekspor.
+Untuk berbagi, pilih preset yang tersimpan lalu tekan **Bagikan preset**. Android membuka menu berbagi untuk file JSON. Penerima dapat memakai **Kelola preset → Impor preset / .viz** untuk menyimpan dan menerapkannya. Menu impor ini juga mendukung template Avee Player (`.viz` berbentuk arsip ZIP dengan `scene.json` dan gambar tertanam, maupun `.viz` JSON biasa) untuk elemen `Image`, `Bars`, `Particles`, dan `Text` pada pratinjau serta ekspor MP4. Sampul dan judul tambahan tetap dapat dipilih untuk masing-masing ekspor.
 
 ## Ekspor MP4
 

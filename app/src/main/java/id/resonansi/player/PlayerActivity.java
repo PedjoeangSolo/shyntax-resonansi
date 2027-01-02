@@ -1,9 +1,12 @@
 package id.resonansi.player;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -18,9 +21,11 @@ import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.text.InputFilter;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -29,6 +34,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -54,6 +60,9 @@ public final class PlayerActivity extends Activity {
     private static final int SAVE_VIDEO = 41;
     private static final int PICK_COVER = 42;
     private static final int IMPORT_PRESET = 43;
+    private static final int LIBRARY_ACCESS = 44;
+    private static final int PICK_BACKGROUND = 45;
+    private static final int QUEUE_ROWS = 60;
     private static final int BACKGROUND = 0xff0d131b;
     private static final int PANEL = 0xff15212d;
     private static final int BORDER = 0xff283a4b;
@@ -62,7 +71,9 @@ public final class PlayerActivity extends Activity {
     private static final int ACCENT = 0xffcdfa79;
     private final ExecutorService presetFiles = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final PcmWindow pcm = new PcmWindow();
+    private Playback playback;
+    private PcmWindow pcm;
+    private Player.Listener playerListener;
     private List<QueueStore.Track> tracks;
     private QueueStore store;
     private ExoPlayer player;
@@ -79,7 +90,11 @@ public final class PlayerActivity extends Activity {
     private Button next;
     private Button shuffle;
     private Button repeat;
+    private Button sleepTimer;
+    private Dialog fullscreen;
+    private VisualizerView fullscreenView;
     private PresetStore presets;
+    private PlaylistStore playlists;
     private VisualizerPreset preset;
     private TextView presetInfo;
     private VideoExport videoExport;
@@ -96,6 +111,7 @@ public final class PlayerActivity extends Activity {
         public void run() {
             updateProgress();
             updateExportStatus();
+            renderSleepTimer();
             handler.postDelayed(this, 250);
         }
     };
@@ -105,9 +121,12 @@ public final class PlayerActivity extends Activity {
         super.onCreate(state);
         draftStore = new ExportDraft.Store(this);
         draft = draftStore.load();
-        store = new QueueStore(this);
-        tracks = store.restoreTracks();
+        playback = Playback.acquire(this);
+        pcm = playback.pcm;
+        store = playback.store;
+        tracks = playback.tracks;
         presets = new PresetStore(this);
+        playlists = new PlaylistStore(this);
         preset = presets.active(store.visualStyle(), store.palette());
         videoExport = new VideoExport(this, new VideoExport.Listener() {
             @Override
@@ -120,13 +139,11 @@ public final class PlayerActivity extends Activity {
                 Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
-        player = AudioGraph.create(this, pcm);
-        player.setRepeatMode(store.repeatMode());
-        player.setShuffleModeEnabled(store.shuffle());
+        player = playback.player;
 
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         setContentView(createScreen());
-        player.addListener(new Player.Listener() {
+        playerListener = new Player.Listener() {
             @Override
             public void onMediaItemTransition(MediaItem item, int reason) {
                 playbackError = null;
@@ -136,6 +153,11 @@ public final class PlayerActivity extends Activity {
             public void onEvents(Player player, Player.Events events) {
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     renderQueue();
+                }
+                if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)
+                        || events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
+                    renderPlaybackModes();
+                    renderPlayback();
                 }
                 if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED)
                         || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
@@ -150,21 +172,12 @@ public final class PlayerActivity extends Activity {
             public void onPlayerError(PlaybackException error) {
                 playbackError = "Audio gagal dibuka. Pilih ulang file atau putar trek lain.";
             }
+        };
+        player.addListener(playerListener);
+        presetFiles.execute(() -> {
+            BackgroundImage.restore(getApplicationContext());
+            runOnUiThread(() -> visualizer.invalidate());
         });
-        if (!tracks.isEmpty()) {
-            int index = 0;
-            for (int i = 0; i < tracks.size(); i++) {
-                if (tracks.get(i).uri.toString().equals(store.activeUri())) {
-                    index = i;
-                    break;
-                }
-            }
-            long position = tracks.get(index).uri.toString().equals(store.activeUri()) ? store.position() : 0;
-            List<MediaItem> items = new ArrayList<>(tracks.size());
-            for (QueueStore.Track track : tracks) items.add(track.mediaItem());
-            player.setMediaItems(items, index, position);
-            player.prepare();
-        }
         renderPlayback();
         renderQueue();
         renderAppearance();
@@ -179,9 +192,15 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // Started while visible so that playback can continue after leaving the app.
+        startService(new Intent(this, PlaybackService.class));
+    }
+
+    @Override
     protected void onStop() {
         handler.removeCallbacks(progress);
-        player.pause();
         if (exportSetup != null) exportSetup.pause();
         saveQueue();
         super.onStop();
@@ -190,9 +209,11 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (exportSetup != null) exportSetup.dismiss();
+        if (fullscreen != null) fullscreen.dismiss();
         presetFiles.shutdownNow();
         videoExport.dispose();
-        player.release();
+        player.removeListener(playerListener);
+        Playback.release();
         super.onDestroy();
     }
 
@@ -223,7 +244,7 @@ public final class PlayerActivity extends Activity {
         scroll.addView(content);
 
         LinearLayout header = row();
-        TextView brand = label("Resonansi", 26, TEXT, true);
+        TextView brand = label("Shyntax Resonansi", 21, TEXT, true);
         brand.setLetterSpacing(-.035f);
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         Button add = button("+ Audio");
@@ -242,6 +263,7 @@ public final class PlayerActivity extends Activity {
         visualizer.setBackground(surface(PANEL, 0, 14));
         visualizer.setClipToOutline(true);
         hero.addView(visualizer, new LinearLayout.LayoutParams(-1, dp(226)));
+        visualizer.setOnClickListener(view -> showFullscreen());
 
         title = label("", 22, TEXT, true);
         title.setMaxLines(1);
@@ -317,6 +339,17 @@ public final class PlayerActivity extends Activity {
         playbackModes.addView(repeat, weighted());
         addWithTop(hero, playbackModes, 6);
 
+        LinearLayout collections = row();
+        Button library = button("Pustaka musik");
+        styleButton(library, false);
+        library.setOnClickListener(view -> openLibrary());
+        collections.addView(library, weighted());
+        Button playlist = button("Playlist");
+        styleButton(playlist, false);
+        playlist.setOnClickListener(view -> showPlaylists());
+        collections.addView(playlist, weighted());
+        addWithTop(content, collections, 18);
+
         LinearLayout presetRow = row();
         LinearLayout presetSummary = column();
         presetSummary.addView(label("Preset visualizer", 19, TEXT, true));
@@ -327,8 +360,32 @@ public final class PlayerActivity extends Activity {
         styleButton(edit, false);
         edit.setOnClickListener(view -> showPresets());
         presetRow.addView(edit, new LinearLayout.LayoutParams(-2, dp(48)));
-        addWithTop(content, presetRow, 18);
+        addWithTop(content, presetRow, 22);
 
+        LinearLayout lookRow = row();
+        Button picture = button("Gambar latar");
+        styleButton(picture, false);
+        picture.setOnClickListener(view -> showBackground());
+        lookRow.addView(picture, weighted());
+        Button expand = button("Layar penuh");
+        styleButton(expand, false);
+        expand.setOnClickListener(view -> showFullscreen());
+        lookRow.addView(expand, weighted());
+        addWithTop(content, lookRow, 9);
+
+        addWithTop(content, label("Suara", 19, TEXT, true), 22);
+        LinearLayout soundRow = row();
+        Button equalizer = button("Equalizer");
+        styleButton(equalizer, false);
+        equalizer.setOnClickListener(view -> showEqualizer());
+        soundRow.addView(equalizer, weighted());
+        sleepTimer = button("Timer tidur");
+        styleButton(sleepTimer, false);
+        sleepTimer.setOnClickListener(view -> chooseSleepTimer());
+        soundRow.addView(sleepTimer, weighted());
+        addWithTop(content, soundRow, 9);
+
+        addWithTop(content, label("Video", 19, TEXT, true), 22);
         LinearLayout exportRow = row();
         export = button("Ekspor MP4");
         styleButton(export, true);
@@ -405,6 +462,7 @@ public final class PlayerActivity extends Activity {
         enable(next, available && player.hasNextMediaItem());
         seek.setEnabled(available && player.isCurrentMediaItemSeekable());
         visualizer.setPlaying(playing);
+        if (fullscreenView != null) fullscreenView.setPlaying(playing);
         updateProgress();
     }
 
@@ -416,6 +474,144 @@ public final class PlayerActivity extends Activity {
         repeat.setText(mode == Player.REPEAT_MODE_ONE ? "Ulang satu"
                 : mode == Player.REPEAT_MODE_ALL ? "Ulang semua" : "Ulang nonaktif");
         styleButton(repeat, mode != Player.REPEAT_MODE_OFF);
+    }
+
+    private void showEqualizer() {
+        AudioTone tone = playback.tone;
+        if (!tone.available()) {
+            Toast.makeText(this, "Perangkat ini tidak menyediakan equalizer.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        LinearLayout form = column();
+        form.setPadding(dp(20), dp(8), dp(20), dp(8));
+        Switch power = new Switch(this);
+        power.setText("Aktifkan equalizer");
+        power.setChecked(tone.enabled());
+        power.setOnCheckedChangeListener((view, checked) -> tone.setEnabled(checked));
+        form.addView(power, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        int minimum = tone.minimum();
+        SeekBar[] bars = new SeekBar[tone.bandCount()];
+        for (int i = 0; i < bars.length; i++) {
+            final int band = i;
+            int hertz = tone.centerHertz(band);
+            String name = hertz >= 1000 ? String.format(Locale.ROOT, "%.1f kHz", hertz / 1000f) : hertz + " Hz";
+            TextView value = label("", 13, SECONDARY, false);
+            addWithTop(form, value, 8);
+            SeekBar bar = new SeekBar(this);
+            bar.setContentDescription(name);
+            bar.setMax(tone.maximum() - minimum);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar source, int progress, boolean fromUser) {
+                    value.setText(String.format(Locale.ROOT, "%s  %+.1f dB", name, (progress + minimum) / 100f));
+                    if (!fromUser) return;
+                    tone.setLevel(band, progress + minimum);
+                    power.setChecked(true);
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar source) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar source) {}
+            });
+            value.setText(String.format(Locale.ROOT, "%s  %+.1f dB", name, tone.level(band) / 100f));
+            bar.setProgress(tone.level(band) - minimum);
+            form.addView(bar, new LinearLayout.LayoutParams(-1, dp(40)));
+            bars[band] = bar;
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Equalizer").setView(scroll)
+                .setNeutralButton("Datar", null)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.show();
+        // Set after show() so that resetting keeps the dialog open.
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
+            for (int band = 0; band < bars.length; band++) {
+                tone.setLevel(band, 0);
+                bars[band].setProgress(-minimum);
+            }
+        });
+    }
+
+    /** The visualizer alone on the whole screen, which stays awake until it is tapped. */
+    void showFullscreen() {
+        if (fullscreen != null) return;
+        fullscreen = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        fullscreenView = new VisualizerView(this, pcm);
+        fullscreenView.configure(preset);
+        fullscreenView.setPlaying(player.isPlaying());
+        fullscreenView.setOnClickListener(view -> fullscreen.dismiss());
+        fullscreen.setContentView(fullscreenView);
+        fullscreen.setOnDismissListener(dialog -> {
+            fullscreen = null;
+            fullscreenView = null;
+        });
+        fullscreen.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        fullscreen.show();
+        fullscreenView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    boolean fullscreenOpen() {
+        return fullscreen != null && fullscreen.isShowing();
+    }
+
+    private void showBackground() {
+        String[] choices = {"Pilih gambar", "Redupkan sedikit", "Redupkan sedang", "Redupkan banyak",
+                "Hapus gambar"};
+        int[] dims = {15, BackgroundImage.DEFAULT_DIM, 65};
+        new AlertDialog.Builder(this).setTitle("Gambar latar").setItems(choices, (dialog, choice) -> {
+            if (choice == 0) {
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("image/*");
+                openDocumentPicker(pick, PICK_BACKGROUND);
+                return;
+            }
+            if (choice == choices.length - 1) BackgroundImage.remove(this);
+            else BackgroundImage.setDim(this, dims[choice - 1]);
+            visualizer.invalidate();
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void chooseBackground(Uri uri) {
+        presetFiles.execute(() -> {
+            boolean chosen = true;
+            try {
+                BackgroundImage.choose(getApplicationContext(), uri);
+            } catch (IOException | RuntimeException error) {
+                Log.w("ResonansiBackground", "Unable to use the picture", error);
+                chosen = false;
+            }
+            boolean stored = chosen;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (stored) visualizer.invalidate();
+                else Toast.makeText(this, "Gambar tidak dapat dibuka.", Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void chooseSleepTimer() {
+        int[] minutes = {0, 15, 30, 60};
+        String[] choices = {"Mati", "15 menit", "30 menit", "60 menit"};
+        new AlertDialog.Builder(this).setTitle("Timer tidur").setItems(choices, (dialog, choice) -> {
+            playback.sleepAfter(minutes[choice]);
+            renderSleepTimer();
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void renderSleepTimer() {
+        int left = playback.sleepMinutesLeft();
+        String text = left == 0 ? "Timer tidur" : "Tidur " + left + " mnt";
+        if (!TextUtils.equals(sleepTimer.getText(), text)) {
+            sleepTimer.setText(text);
+            styleButton(sleepTimer, left > 0);
+        }
     }
 
     private void renderAppearance() {
@@ -441,7 +637,8 @@ public final class PlayerActivity extends Activity {
                     if (choice == 0) {
                         VisualizerPreset current = new VisualizerPreset(
                                 getString(R.string.preset_default_name), preset.style, preset.palette,
-                                preset.background, preset.response);
+                                preset.background, preset.response,
+                                preset.size, preset.thickness, preset.smoothness, preset.hue);
                         editPreset(-1, current);
                     } else if (choice == 1) {
                         openPresetFile();
@@ -534,8 +731,14 @@ public final class PlayerActivity extends Activity {
         amount.setMax(VisualizerPreset.MAX_RESPONSE - VisualizerPreset.MIN_RESPONSE);
         amount.setProgress(selected.response - VisualizerPreset.MIN_RESPONSE);
         form.addView(amount, new LinearLayout.LayoutParams(-1, dp(42)));
+        SeekBar[] shape = {
+                percentSlider(form, "Ukuran %d%%", VisualizerPreset.MIN_SIZE, VisualizerPreset.MAX_SIZE, selected.size),
+                percentSlider(form, "Ketebalan %d%%", VisualizerPreset.MIN_THICKNESS,
+                        VisualizerPreset.MAX_THICKNESS, selected.thickness),
+                percentSlider(form, "Kehalusan gerak %d%%", 0, VisualizerPreset.MAX_SMOOTHNESS, selected.smoothness),
+                percentSlider(form, "Rona warna kustom %d\u00b0", 0, VisualizerPreset.MAX_HUE, selected.hue)};
         Runnable update = () -> {
-            VisualizerPreset draft = draftPreset(name, style, tint, background, amount);
+            VisualizerPreset draft = draftPreset(name, style, tint, background, amount, shape);
             response.setText(getString(R.string.preset_response, draft.response));
             preview.configure(draft);
         };
@@ -563,6 +766,23 @@ public final class PlayerActivity extends Activity {
             @Override
             public void onStopTrackingTouch(SeekBar bar) {}
         });
+        for (SeekBar bar : shape) {
+            // Keep the label listener set by percentSlider and also redraw the preview.
+            SeekBar.OnSeekBarChangeListener label = (SeekBar.OnSeekBarChangeListener) bar.getTag();
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar source, int progress, boolean fromUser) {
+                    label.onProgressChanged(source, progress, fromUser);
+                    update.run();
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar source) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar source) {}
+            });
+        }
         update.run();
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -574,7 +794,7 @@ public final class PlayerActivity extends Activity {
         dialog.setOnDismissListener(ignored -> preview.setPlaying(false));
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            VisualizerPreset draft = draftPreset(name, style, tint, background, amount);
+            VisualizerPreset draft = draftPreset(name, style, tint, background, amount, shape);
             if (draft.name.isEmpty()) {
                 name.setError(getString(R.string.preset_name_required));
                 return;
@@ -583,6 +803,34 @@ public final class PlayerActivity extends Activity {
             applyPreset(draft);
             dialog.dismiss();
         });
+    }
+
+    /** A labelled slider; its label listener is also kept in the tag so callers can extend it. */
+    private SeekBar percentSlider(LinearLayout form, String format, int minimum, int maximum, int value) {
+        TextView text = label("", 14, SECONDARY, true);
+        addWithTop(form, text, 8);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(maximum - minimum);
+        SeekBar.OnSeekBarChangeListener listener = new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar source, int progress, boolean fromUser) {
+                String caption = String.format(Locale.ROOT, format, progress + minimum);
+                text.setText(caption);
+                source.setContentDescription(caption);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar source) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar source) {}
+        };
+        bar.setTag(listener);
+        bar.setOnSeekBarChangeListener(listener);
+        bar.setProgress(value - minimum);
+        listener.onProgressChanged(bar, value - minimum, false);
+        form.addView(bar, new LinearLayout.LayoutParams(-1, dp(42)));
+        return bar;
     }
 
     private Spinner presetField(LinearLayout form, int title, String[] entries, int choice) {
@@ -600,10 +848,13 @@ public final class PlayerActivity extends Activity {
     }
 
     private static VisualizerPreset draftPreset(EditText name, Spinner style, Spinner tint,
-            Spinner background, SeekBar response) {
+            Spinner background, SeekBar response, SeekBar[] shape) {
         return new VisualizerPreset(name.getText().toString().trim(), style.getSelectedItemPosition(),
                 tint.getSelectedItemPosition(), background.getSelectedItemPosition(),
-                response.getProgress() + VisualizerPreset.MIN_RESPONSE);
+                response.getProgress() + VisualizerPreset.MIN_RESPONSE,
+                shape[0].getProgress() + VisualizerPreset.MIN_SIZE,
+                shape[1].getProgress() + VisualizerPreset.MIN_THICKNESS,
+                shape[2].getProgress(), shape[3].getProgress());
     }
 
     private void chooseExportTrack() {
@@ -715,7 +966,16 @@ public final class PlayerActivity extends Activity {
             return;
         }
         int active = player.getCurrentMediaItemIndex();
-        for (int i = 0; i < tracks.size(); i++) {
+        // Building a view per track is slow for a whole library, so show the part around the current one.
+        int first = Math.max(0, Math.min(active - QUEUE_ROWS / 2, tracks.size() - QUEUE_ROWS));
+        int last = Math.min(tracks.size(), first + QUEUE_ROWS);
+        if (tracks.size() > QUEUE_ROWS) {
+            Button all = button("Lihat semua antrean");
+            styleButton(all, false);
+            all.setOnClickListener(view -> showWholeQueue());
+            queue.addView(all, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
+        for (int i = first; i < last; i++) {
             final int index = i;
             QueueStore.Track track = tracks.get(i);
             LinearLayout entry = row();
@@ -727,13 +987,7 @@ public final class PlayerActivity extends Activity {
             select.setPadding(dp(14), dp(8), dp(8), dp(8));
             select.setMinimumHeight(dp(52));
             select.setSelected(i == active);
-            select.setOnClickListener(view -> {
-                playbackError = null;
-                player.seekToDefaultPosition(index);
-                if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
-                player.play();
-                saveQueue();
-            });
+            select.setOnClickListener(view -> playTrack(index));
             entry.addView(select, new LinearLayout.LayoutParams(0, -2, 1));
             Button remove = button("×");
             remove.setTextSize(22);
@@ -741,7 +995,7 @@ public final class PlayerActivity extends Activity {
             remove.setBackground(touchSurface(PANEL, 0, 14));
             remove.setOnClickListener(view -> removeTrack(index));
             entry.addView(remove, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            addWithTop(queue, entry, i == 0 ? 0 : 6);
+            addWithTop(queue, entry, queue.getChildCount() == 0 ? 0 : 6);
         }
     }
 
@@ -770,6 +1024,10 @@ public final class PlayerActivity extends Activity {
             if (exportSetup != null && data.getData() != null) exportSetup.loadCover(data.getData());
             return;
         }
+        if (request == PICK_BACKGROUND) {
+            if (data.getData() != null) chooseBackground(data.getData());
+            return;
+        }
         if (request == IMPORT_PRESET) {
             if (data.getData() != null) importPreset(data.getData());
             return;
@@ -781,24 +1039,35 @@ public final class PlayerActivity extends Activity {
             for (int i = 0; i < clip.getItemCount(); i++) selected.add(clip.getItemAt(i).getUri());
         }
         if (data.getData() != null) selected.add(data.getData());
-        Set<Uri> existing = new LinkedHashSet<>();
-        for (QueueStore.Track track : tracks) existing.add(track.uri);
-        List<MediaItem> added = new ArrayList<>();
-        boolean start = tracks.isEmpty();
+        Set<Uri> existing = queuedUris();
+        List<QueueStore.Track> added = new ArrayList<>();
         boolean temporary = false;
         for (Uri uri : selected) {
             if (uri == null || !existing.add(uri)) continue;
             boolean persistent = retainAccess(uri);
             temporary |= !persistent;
-            QueueStore.Track track = new QueueStore.Track(uri, displayName(uri), persistent);
-            tracks.add(track);
-            added.add(track.mediaItem());
+            added.add(new QueueStore.Track(uri, displayName(uri), persistent));
         }
+        addTracks(added);
+        if (temporary) Toast.makeText(this, "Beberapa file hanya dapat diputar pada sesi ini.", Toast.LENGTH_LONG).show();
+    }
+
+    private Set<Uri> queuedUris() {
+        Set<Uri> queued = new LinkedHashSet<>();
+        for (QueueStore.Track track : tracks) queued.add(track.uri);
+        return queued;
+    }
+
+    private void addTracks(List<QueueStore.Track> added) {
         if (added.isEmpty()) {
             Toast.makeText(this, "Tidak ada file baru untuk ditambahkan.", Toast.LENGTH_SHORT).show();
             return;
         }
-        player.addMediaItems(added);
+        boolean start = tracks.isEmpty();
+        List<MediaItem> items = new ArrayList<>(added.size());
+        for (QueueStore.Track track : added) items.add(track.mediaItem());
+        tracks.addAll(added);
+        player.addMediaItems(items);
         if (start) {
             player.prepare();
             player.play();
@@ -806,7 +1075,114 @@ public final class PlayerActivity extends Activity {
         saveQueue();
         renderQueue();
         renderPlayback();
-        if (temporary) Toast.makeText(this, "Beberapa file hanya dapat diputar pada sesi ini.", Toast.LENGTH_LONG).show();
+    }
+
+    private void playTrack(int index) {
+        playbackError = null;
+        player.seekToDefaultPosition(index);
+        if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
+        player.play();
+        saveQueue();
+    }
+
+    private void showWholeQueue() {
+        String[] names = new String[tracks.size()];
+        for (int i = 0; i < names.length; i++) names[i] = tracks.get(i).title;
+        new AlertDialog.Builder(this).setTitle("Antrean")
+                .setItems(names, (dialog, index) -> {
+                    if (index < tracks.size()) playTrack(index);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private static String libraryPermission() {
+        return Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private void openLibrary() {
+        if (checkSelfPermission(libraryPermission()) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{libraryPermission()}, LIBRARY_ACCESS);
+            return;
+        }
+        Toast.makeText(this, "Membaca pustaka musik…", Toast.LENGTH_SHORT).show();
+        presetFiles.execute(() -> {
+            List<MusicLibrary.Song> songs;
+            try {
+                songs = MusicLibrary.load(this);
+            } catch (RuntimeException error) {
+                Log.w("ResonansiLibrary", "Unable to read the music library", error);
+                songs = null;
+            }
+            List<MusicLibrary.Song> loaded = songs;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (loaded == null || loaded.isEmpty()) {
+                    Toast.makeText(this, loaded == null ? "Pustaka musik tidak dapat dibaca."
+                            : "Belum ada musik di perangkat ini.", Toast.LENGTH_LONG).show();
+                } else {
+                    showCategories(loaded);
+                }
+            });
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != LIBRARY_ACCESS) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) openLibrary();
+        else Toast.makeText(this, "Izinkan akses musik di Pengaturan, atau gunakan + Audio.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private void showCategories(List<MusicLibrary.Song> songs) {
+        String[] categories = {"Folder", "Album", "Artis", "Genre", "Semua lagu"};
+        new AlertDialog.Builder(this).setTitle("Pustaka musik")
+                .setItems(categories, (dialog, choice) -> {
+                    if (choice == categories.length - 1) showSongs("Semua lagu", songs);
+                    else showGroups(categories[choice], MusicLibrary.group(songs, choice));
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showGroups(String title, List<MusicLibrary.Group> groups) {
+        String[] names = new String[groups.size()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = groups.get(i).name + " (" + groups.get(i).songs.size() + ")";
+        }
+        new AlertDialog.Builder(this).setTitle(title)
+                .setItems(names, (dialog, choice) ->
+                        showSongs(groups.get(choice).name, groups.get(choice).songs))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showSongs(String title, List<MusicLibrary.Song> songs) {
+        String[] names = new String[songs.size()];
+        for (int i = 0; i < names.length; i++) names[i] = songs.get(i).title + " · " + songs.get(i).artist;
+        boolean[] chosen = new boolean[songs.size()];
+        new AlertDialog.Builder(this).setTitle(title)
+                .setMultiChoiceItems(names, chosen, (dialog, index, checked) -> chosen[index] = checked)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton("Tambah semua", (dialog, button) -> addSongs(songs, null))
+                .setPositiveButton("Tambah terpilih", (dialog, button) -> addSongs(songs, chosen))
+                .show();
+    }
+
+    /** Library files stay readable through the media permission, so they are kept in the saved queue. */
+    private void addSongs(List<MusicLibrary.Song> songs, boolean[] chosen) {
+        Set<Uri> existing = queuedUris();
+        List<QueueStore.Track> added = new ArrayList<>();
+        for (int i = 0; i < songs.size(); i++) {
+            MusicLibrary.Song song = songs.get(i);
+            if ((chosen == null || chosen[i]) && existing.add(song.uri())) {
+                added.add(new QueueStore.Track(song.uri(), song.title, true));
+            }
+        }
+        addTracks(added);
     }
 
     private boolean retainAccess(Uri uri) {
@@ -834,21 +1210,116 @@ public final class PlayerActivity extends Activity {
     private void removeTrack(int index) {
         QueueStore.Track removed = tracks.remove(index);
         player.removeMediaItem(index);
-        if (removed.persistent && (draft == null || !draft.track.uri.equals(removed.uri))) {
-            try {
-                getContentResolver().releasePersistableUriPermission(removed.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-                // The provider may already have revoked access.
-            }
+        releaseAccess(removed);
+        saveQueue();
+        renderQueue();
+        renderPlayback();
+    }
+
+    /** Gives up file access once the queue, the export draft and the playlists no longer need it. */
+    private void releaseAccess(QueueStore.Track removed) {
+        if (!removed.persistent || queuedUris().contains(removed.uri) || playlists.contains(removed.uri)
+                || (draft != null && draft.track.uri.equals(removed.uri))) return;
+        try {
+            getContentResolver().releasePersistableUriPermission(removed.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // Library files have no such grant, or the provider already revoked it.
         }
+    }
+
+    private void showPlaylists() {
+        List<String> names = playlists.names();
+        String[] entries = new String[names.size() + 1];
+        entries[0] = "Simpan antrean sebagai playlist";
+        for (int i = 0; i < names.size(); i++) {
+            entries[i + 1] = names.get(i) + " (" + playlists.tracks(names.get(i)).size() + ")";
+        }
+        new AlertDialog.Builder(this).setTitle("Playlist")
+                .setItems(entries, (dialog, choice) -> {
+                    if (choice == 0) namePlaylist();
+                    else showPlaylistActions(names.get(choice - 1));
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void namePlaylist() {
+        if (tracks.isEmpty()) {
+            Toast.makeText(this, "Antrean masih kosong.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        EditText name = new EditText(this);
+        name.setSingleLine();
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
+        name.setHint("Nama playlist");
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Simpan playlist")
+                .setMessage("Nama yang sama akan mengganti playlist lama.")
+                .setView(name)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Simpan", null)
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String chosen = name.getText().toString().trim();
+            if (chosen.isEmpty()) {
+                name.setError("Masukkan nama playlist");
+                return;
+            }
+            List<QueueStore.Track> replaced = playlists.tracks(chosen);
+            playlists.save(chosen, tracks);
+            for (QueueStore.Track track : replaced) releaseAccess(track);
+            Toast.makeText(this, "Playlist disimpan.", Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
+    }
+
+    private void showPlaylistActions(String name) {
+        String[] actions = {"Putar", "Tambahkan ke antrean", "Hapus playlist"};
+        new AlertDialog.Builder(this).setTitle(name).setItems(actions, (dialog, choice) -> {
+            if (choice == 0) {
+                replaceQueue(playlists.tracks(name));
+            } else if (choice == 1) {
+                Set<Uri> existing = queuedUris();
+                List<QueueStore.Track> added = new ArrayList<>();
+                for (QueueStore.Track track : playlists.tracks(name)) {
+                    if (existing.add(track.uri)) added.add(track);
+                }
+                addTracks(added);
+            } else {
+                new AlertDialog.Builder(this).setMessage("Hapus playlist \u201c" + name + "\u201d?")
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton("Hapus", (confirm, button) -> {
+                            List<QueueStore.Track> removed = playlists.tracks(name);
+                            playlists.delete(name);
+                            for (QueueStore.Track track : removed) releaseAccess(track);
+                        })
+                        .show();
+            }
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void replaceQueue(List<QueueStore.Track> replacement) {
+        if (replacement.isEmpty()) {
+            Toast.makeText(this, "Playlist ini kosong.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<QueueStore.Track> previousTracks = new ArrayList<>(tracks);
+        tracks.clear();
+        tracks.addAll(replacement);
+        List<MediaItem> items = new ArrayList<>(replacement.size());
+        for (QueueStore.Track track : replacement) items.add(track.mediaItem());
+        playbackError = null;
+        player.setMediaItems(items, true);
+        player.prepare();
+        player.play();
+        for (QueueStore.Track track : previousTracks) releaseAccess(track);
         saveQueue();
         renderQueue();
         renderPlayback();
     }
 
     private void saveQueue() {
-        MediaItem current = player.getCurrentMediaItem();
-        store.save(tracks, current == null ? "" : current.mediaId, player.getCurrentPosition());
+        playback.save();
     }
 
     private void saveSettings() {

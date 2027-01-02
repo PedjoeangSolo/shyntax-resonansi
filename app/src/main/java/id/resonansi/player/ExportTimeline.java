@@ -23,6 +23,7 @@ final class ExportTimeline implements TeeAudioProcessor.AudioBufferSink, Closeab
     private final float[] peaks = new float[VisualizerRenderer.BAND_COUNT];
     private final byte[] frame;
     private final boolean waveform;
+    private final float decay;
     private int rate;
     private int channels;
     private long sampleCount;
@@ -30,6 +31,11 @@ final class ExportTimeline implements TeeAudioProcessor.AudioBufferSink, Closeab
     private IOException failure;
 
     ExportTimeline(File file, int style) throws IOException {
+        this(file, style, VisualizerPreset.DEFAULT_SMOOTHNESS);
+    }
+
+    ExportTimeline(File file, int style, int smoothness) throws IOException {
+        decay = smoothness / 100f;
         data = new RandomAccessFile(file, "rw");
         waveform = style == VisualizerPreset.WAVEFORM;
         frame = new byte[waveform ? VisualizerRenderer.WAVE_POINTS : VisualizerRenderer.BAND_COUNT];
@@ -104,7 +110,7 @@ final class ExportTimeline implements TeeAudioProcessor.AudioBufferSink, Closeab
         } else {
             spectrum.measure(samples, rate, bands);
             for (int i = 0; i < frame.length; i++) {
-                peaks[i] = Math.max(bands[i], peaks[i] * .83f);
+                peaks[i] = Math.max(bands[i], peaks[i] * decay);
                 frame[i] = (byte) Math.round(peaks[i] * 127);
             }
         }

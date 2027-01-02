@@ -88,14 +88,14 @@ final class VideoExport {
         String fileName = title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         int extension = fileName.lastIndexOf('.');
         if (extension > 0) fileName = fileName.substring(0, extension);
-        name = (fileName.isEmpty() ? "Resonansi" : fileName) + " - Resonansi.mp4";
+        name = (fileName.isEmpty() ? "Shyntax Resonansi" : fileName) + " - Shyntax Resonansi.mp4";
         try {
             directory = new File(context.getCacheDir(), "export-" + UUID.randomUUID());
             if (!directory.mkdir()) throw new IOException("Unable to create export directory");
             audio = new File(directory, "audio.m4a");
             background = new File(directory, "background.png");
             result = new File(directory, "resonansi.mp4");
-            timeline = new ExportTimeline(new File(directory, "frames"), preset.style);
+            timeline = new ExportTimeline(new File(directory, "frames"), preset.style, preset.smoothness);
 
             EditedMediaItem item = new EditedMediaItem.Builder(clip.applyTo(MediaItem.fromUri(source)))
                     .setRemoveVideo(true)
@@ -283,6 +283,8 @@ final class VideoExport {
             this.timeline = timeline;
             this.preset = preset;
             this.layers = layers;
+            // Taken once so the whole video keeps the same background.
+            renderer.setBackgroundImage(BackgroundImage.current(), BackgroundImage.dim());
             values = new float[timeline.valueCount()];
             bitmap = Bitmap.createBitmap(quality.pixels(aspect.width), quality.pixels(aspect.height), Bitmap.Config.ARGB_8888);
             canvas = new Canvas(bitmap);

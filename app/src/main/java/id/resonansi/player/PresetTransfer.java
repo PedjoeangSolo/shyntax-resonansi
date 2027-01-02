@@ -68,11 +68,24 @@ final class PresetTransfer {
         String name = preset.getString("name").trim();
         if (name.isEmpty() || name.length() > 48) throw new JSONException("Invalid preset name");
         int style = inRange(preset.getInt("style"), 0, VisualizerPreset.STYLES.length - 1);
-        int palette = inRange(preset.getInt("palette"), 0, VisualizerPreset.TINTS.length - 1);
+        int palette = inRange(preset.getInt("palette"), 0, VisualizerPreset.COLORS.length - 1);
         int background = inRange(preset.getInt("background"), 0, VisualizerPreset.BACKGROUND_START.length - 1);
         int response = inRange(preset.getInt("response"), VisualizerPreset.MIN_RESPONSE,
                 VisualizerPreset.MAX_RESPONSE);
-        return new VisualizerPreset(name, style, palette, background, response);
+        // Older preset files do not have these fields.
+        int size = optional(preset, "size", 100, VisualizerPreset.MIN_SIZE, VisualizerPreset.MAX_SIZE);
+        int thickness = optional(preset, "thickness", 100, VisualizerPreset.MIN_THICKNESS,
+                VisualizerPreset.MAX_THICKNESS);
+        int smoothness = optional(preset, "smoothness", VisualizerPreset.DEFAULT_SMOOTHNESS, 0,
+                VisualizerPreset.MAX_SMOOTHNESS);
+        int hue = optional(preset, "hue", 0, 0, VisualizerPreset.MAX_HUE);
+        return new VisualizerPreset(name, style, palette, background, response,
+                size, thickness, smoothness, hue);
+    }
+
+    private static int optional(JSONObject preset, String key, int fallback, int minimum, int maximum)
+            throws JSONException {
+        return preset.has(key) ? inRange(preset.getInt(key), minimum, maximum) : fallback;
     }
 
     private static int inRange(int value, int minimum, int maximum) throws JSONException {

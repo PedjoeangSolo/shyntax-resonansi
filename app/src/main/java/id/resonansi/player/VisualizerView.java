@@ -55,6 +55,7 @@ final class VisualizerView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (preset == null) return;
+        renderer.setBackgroundImage(BackgroundImage.current(), BackgroundImage.dim());
         boolean wave = preset.style == VisualizerPreset.WAVEFORM;
         if (playing) {
             int rate = pcm.copyTo(samples);
@@ -63,7 +64,7 @@ final class VisualizerView extends View {
             } else {
                 spectrum.measure(samples, rate, levels);
                 for (int i = 0; i < levels.length; i++) {
-                    smoothed[i] = Math.max(levels[i], smoothed[i] * .83f);
+                    smoothed[i] = Math.max(levels[i], smoothed[i] * preset.smoothness / 100f);
                 }
             }
         }

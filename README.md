@@ -1,4 +1,4 @@
-# Resonansi
+# Shyntax Resonansi
 
 Aplikasi Android untuk memutar audio lokal dan mengekspor video visualizer yang mengikuti audio. Proyek ini terinspirasi oleh [Avee Open Player 1.0.34](https://github.com/Azy-Kun/AveeOpenPlayer_1.0.34) dan menggunakan implementasi serta antarmuka baru.
 
@@ -9,11 +9,19 @@ Aplikasi Android untuk memutar audio lokal dan mengekspor video visualizer yang 
 3. Gunakan kontrol untuk menjeda, mencari posisi, berpindah trek, mengacak, atau mengulang.
 4. Ketuk trek dalam **Antrean** untuk memutarnya. Ketuk **×** untuk menghapusnya dari antrean.
 
-Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan izin yang persisten. Pemutaran berhenti sementara saat aplikasi masuk ke latar belakang.
+Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan izin yang persisten. Pemutaran tetap berjalan di latar belakang, dengan kontrol di notifikasi, layar kunci, dan headset. **Timer tidur** menjeda pemutaran setelah 15, 30, atau 60 menit. **Equalizer** mengatur suara pemutaran dengan equalizer bawaan perangkat; pengaturannya tersimpan dan tidak diterapkan pada MP4 yang diekspor.
+
+**Pustaka musik** menampilkan musik di perangkat menurut folder, album, artis, dan genre. Android akan meminta izin akses musik saat pertama kali dibuka.
+
+**Playlist** menyimpan antrean dengan sebuah nama. Playlist bisa diputar (mengganti antrean), ditambahkan ke antrean, atau dihapus.
+
+**Gambar latar** memasang gambar sendiri di belakang visualizer, pada pratinjau dan MP4, dengan tiga tingkat keredupan. Gambar ini tidak ikut dalam preset yang dibagikan maupun draf ekspor.
+
+Ketuk visualizer atau tombol **Layar penuh** untuk menampilkannya memenuhi layar; layar tetap menyala dan ketuk lagi untuk keluar.
 
 ## Preset visualizer
 
-Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, atau **Orbit**. Atur warna visualizer, latar, dan sensitivitas sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.
+Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, **Orbit**, **Pulsar** (sampul bundar yang berdenyut mengikuti bass), **Cermin**, atau **Partikel**. Atur warna visualizer (termasuk **Pelangi** dan rona kustom), latar, sensitivitas, ukuran, ketebalan, dan kehalusan gerak sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.
 
 Untuk berbagi, pilih preset yang tersimpan lalu tekan **Bagikan preset**. Android membuka menu berbagi untuk file JSON. Penerima dapat memakai **Kelola preset → Impor preset** untuk menyimpan dan menerapkannya. File berbagi berisi pengaturan visualizer. Sampul dan judul dipilih untuk masing-masing ekspor.
 

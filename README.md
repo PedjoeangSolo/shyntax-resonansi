@@ -17,7 +17,7 @@ Antrean dan posisi terakhir disimpan di perangkat jika penyedia file memberikan 
 
 ## Preset visualizer
 
-Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, **Orbit**, **Pulsar** (sampul bundar yang berdenyut mengikuti bass), **Cermin**, atau **Partikel**. Atur warna visualizer, latar, dan sensitivitas sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.
+Buka **Kelola preset → Buat preset**. Beri nama preset dan pilih gaya **Spektrum**, **Gelombang**, **Orbit**, **Pulsar** (sampul bundar yang berdenyut mengikuti bass), **Cermin**, atau **Partikel**. Atur warna visualizer (termasuk **Pelangi** dan rona kustom), latar, sensitivitas, ukuran, ketebalan, dan kehalusan gerak sambil melihat pratinjau. Tekan **Simpan dan gunakan** untuk menerapkannya. Buka lagi **Kelola preset** untuk menggunakan, mengedit, atau menghapus preset yang tersimpan.
 
 Untuk berbagi, pilih preset yang tersimpan lalu tekan **Bagikan preset**. Android membuka menu berbagi untuk file JSON. Penerima dapat memakai **Kelola preset → Impor preset** untuk menyimpan dan menerapkannya. File berbagi berisi pengaturan visualizer. Sampul dan judul dipilih untuk masing-masing ekspor.
 

@@ -63,7 +63,7 @@ final class VisualizerView extends View {
             } else {
                 spectrum.measure(samples, rate, levels);
                 for (int i = 0; i < levels.length; i++) {
-                    smoothed[i] = Math.max(levels[i], smoothed[i] * .83f);
+                    smoothed[i] = Math.max(levels[i], smoothed[i] * preset.smoothness / 100f);
                 }
             }
         }

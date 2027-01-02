@@ -16,6 +16,7 @@ final class VisualizerRenderer {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path trace = new Path();
+    private final float[] hsv = new float[3];
     private final Path coverClip = new Path();
     private final RectF coverBounds = new RectF();
     private final Rect coverSource = new Rect();
@@ -54,6 +55,11 @@ final class VisualizerRenderer {
             canvas.drawLine(width * .06f, y, width * .94f, y, paint);
         }
 
+        int unscaled = canvas.save();
+        boolean onCover = preset.style == VisualizerPreset.PULSAR && layers.cover != null;
+        canvas.scale(preset.size / 100f, preset.size / 100f,
+                onCover ? width * layers.coverPlacement.x / 100f : width / 2f,
+                onCover ? height * layers.coverPlacement.y / 100f : height / 2f);
         switch (preset.style) {
             case VisualizerPreset.WAVEFORM:
                 drawWaveform(canvas, width, height, values, preset);
@@ -75,21 +81,23 @@ final class VisualizerRenderer {
             default:
                 drawSpectrum(canvas, width, height, values, preset);
         }
+        canvas.restoreToCount(unscaled);
         layerRenderer.draw(canvas, width, height, layers);
     }
 
     private void drawSpectrum(Canvas canvas, float width, float height, float[] values, VisualizerPreset preset) {
         float step = width * .86f / BAND_COUNT;
         float base = height * .68f;
+        float bar = Math.min(step * .98f, step * .66f * thickness(preset));
         for (int i = 0; i < BAND_COUNT; i++) {
             float x = width * .07f + i * step;
             float level = Math.min(1, values[i] * preset.response / 100f);
             float amplitude = height * (.015f + level * .48f);
-            paint.setColor(VisualizerPreset.TINTS[preset.palette]);
+            paint.setColor(color(preset, i / (float) BAND_COUNT));
             paint.setAlpha(170 + Math.round(level * 85));
-            canvas.drawRoundRect(x, base - amplitude, x + step * .66f, base, 2, 2, paint);
+            canvas.drawRoundRect(x, base - amplitude, x + bar, base, 2, 2, paint);
             paint.setAlpha(58);
-            canvas.drawRoundRect(x, base + 4, x + step * .66f, base + 4 + amplitude * .25f, 2, 2, paint);
+            canvas.drawRoundRect(x, base + 4, x + bar, base + 4 + amplitude * .25f, 2, 2, paint);
         }
     }
 
@@ -102,9 +110,24 @@ final class VisualizerRenderer {
             else trace.lineTo(x, y);
         }
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(2f, height * .008f));
-        paint.setColor(VisualizerPreset.TINTS[preset.palette]);
-        canvas.drawPath(trace, paint);
+        paint.setStrokeWidth(Math.max(2f, height * .008f) * thickness(preset));
+        paint.setColor(color(preset, 0));
+        if (preset.palette == VisualizerPreset.RAINBOW) {
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            float previousX = 0;
+            float previousY = 0;
+            for (int i = 0; i < values.length; i++) {
+                float x = width * (.07f + .86f * i / (values.length - 1));
+                float y = height * (.5f - Math.max(-1f, Math.min(1f, values[i] * preset.response / 100f)) * .40f);
+                paint.setColor(color(preset, i / (float) values.length));
+                if (i > 0) canvas.drawLine(previousX, previousY, x, y, paint);
+                previousX = x;
+                previousY = y;
+            }
+            paint.setStrokeCap(Paint.Cap.BUTT);
+        } else {
+            canvas.drawPath(trace, paint);
+        }
         paint.setStyle(Paint.Style.FILL);
     }
 
@@ -113,7 +136,7 @@ final class VisualizerRenderer {
         float centerY = height / 2;
         float dimension = Math.min(width, height);
         float radius = dimension * .25f;
-        paint.setStrokeWidth(dimension * .009f);
+        paint.setStrokeWidth(dimension * .009f * thickness(preset));
         paint.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < BAND_COUNT * 2; i++) {
             int index = i < BAND_COUNT ? i : BAND_COUNT * 2 - i - 1;
@@ -122,7 +145,7 @@ final class VisualizerRenderer {
             float y = (float) Math.sin(angle);
             float level = Math.min(1, values[index] * preset.response / 100f);
             float end = radius + dimension * (.026f + level * .17f);
-            paint.setColor(VisualizerPreset.TINTS[preset.palette]);
+            paint.setColor(color(preset, index / (float) BAND_COUNT));
             paint.setAlpha(160 + Math.round(level * 95));
             canvas.drawLine(centerX + x * radius, centerY + y * radius,
                     centerX + x * end, centerY + y * end, paint);
@@ -142,14 +165,14 @@ final class VisualizerRenderer {
         float size = hasCover ? dimension * layers.coverPlacement.size / 200f : dimension * .2f;
         float bass = bass(values, preset);
         float radius = size * (1 + bass * .12f);
-        int tint = VisualizerPreset.TINTS[preset.palette];
+        int tint = color(preset, 0);
 
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(tint);
         paint.setAlpha(25 + Math.round(bass * 55));
         canvas.drawCircle(centerX, centerY, radius * (1.18f + bass * .12f), paint);
 
-        paint.setStrokeWidth(Math.max(1f, dimension * .007f));
+        paint.setStrokeWidth(Math.max(1f, dimension * .007f * thickness(preset)));
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(tint);
         for (int i = 0; i < BAND_COUNT * 2; i++) {
@@ -160,6 +183,7 @@ final class VisualizerRenderer {
             float level = level(values[index], preset);
             float start = radius + dimension * .018f;
             float end = start + dimension * (.006f + level * .2f);
+            paint.setColor(color(preset, index / (float) BAND_COUNT));
             paint.setAlpha(140 + Math.round(level * 115));
             canvas.drawLine(centerX + x * start, centerY + y * start,
                     centerX + x * end, centerY + y * end, paint);
@@ -191,16 +215,17 @@ final class VisualizerRenderer {
     private void drawMirror(Canvas canvas, float width, float height, float[] values, VisualizerPreset preset) {
         float step = width * .9f / (BAND_COUNT * 2);
         float middle = height / 2;
-        paint.setColor(VisualizerPreset.TINTS[preset.palette]);
+        float gap = step * Math.max(.01f, (1 - .7f * thickness(preset)) / 2);
         for (int i = 0; i < BAND_COUNT; i++) {
             float level = level(values[i], preset);
+            paint.setColor(color(preset, i / (float) BAND_COUNT));
             float half = height * (.006f + level * .32f);
             paint.setAlpha(150 + Math.round(level * 105));
             float right = width / 2 + i * step;
             float left = width / 2 - (i + 1) * step;
-            canvas.drawRoundRect(right + step * .15f, middle - half, right + step * .85f, middle + half,
+            canvas.drawRoundRect(right + gap, middle - half, right + step - gap, middle + half,
                     step * .35f, step * .35f, paint);
-            canvas.drawRoundRect(left + step * .15f, middle - half, left + step * .85f, middle + half,
+            canvas.drawRoundRect(left + gap, middle - half, left + step - gap, middle + half,
                     step * .35f, step * .35f, paint);
         }
     }
@@ -209,8 +234,8 @@ final class VisualizerRenderer {
     private void drawParticles(Canvas canvas, float width, float height, float[] values, VisualizerPreset preset) {
         float dimension = Math.min(width, height);
         float bass = bass(values, preset);
-        paint.setColor(VisualizerPreset.TINTS[preset.palette]);
         for (int i = 0; i < BAND_COUNT * 6; i++) {
+            paint.setColor(color(preset, (i % BAND_COUNT) / (float) BAND_COUNT));
             float level = level(values[i % BAND_COUNT], preset);
             double angle = i * 2.399963; // golden angle spreads the dots evenly
             float spread = .08f + .34f * ((i * 37) % 101) / 101f;
@@ -218,8 +243,21 @@ final class VisualizerRenderer {
             paint.setAlpha(60 + Math.round(level * 195));
             canvas.drawCircle(width / 2 + (float) Math.cos(angle) * distance,
                     height / 2 + (float) Math.sin(angle) * distance,
-                    dimension * (.004f + level * .012f), paint);
+                    dimension * (.004f + level * .012f) * thickness(preset), paint);
         }
+    }
+
+    /** The colour at a position from 0 to 1 along the drawing; only the rainbow varies with it. */
+    private int color(VisualizerPreset preset, float position) {
+        if (preset.palette < VisualizerPreset.TINTS.length) return VisualizerPreset.TINTS[preset.palette];
+        hsv[0] = preset.palette == VisualizerPreset.RAINBOW ? position * 300 : preset.hue;
+        hsv[1] = .65f;
+        hsv[2] = 1;
+        return Color.HSVToColor(hsv);
+    }
+
+    private static float thickness(VisualizerPreset preset) {
+        return preset.thickness / 100f;
     }
 
     private static float level(float value, VisualizerPreset preset) {

@@ -95,7 +95,7 @@ final class VideoExport {
             audio = new File(directory, "audio.m4a");
             background = new File(directory, "background.png");
             result = new File(directory, "resonansi.mp4");
-            timeline = new ExportTimeline(new File(directory, "frames"), preset.style);
+            timeline = new ExportTimeline(new File(directory, "frames"), preset.style, preset.smoothness);
 
             EditedMediaItem item = new EditedMediaItem.Builder(clip.applyTo(MediaItem.fromUri(source)))
                     .setRemoveVideo(true)

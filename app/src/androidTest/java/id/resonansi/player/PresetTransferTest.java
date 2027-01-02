@@ -25,7 +25,7 @@ public class PresetTransferTest {
     @Test
     public void sharesAndImportsPresetWithAllSettings() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        VisualizerPreset source = new VisualizerPreset("Senja 🎵", VisualizerPreset.ORBIT, 3, 2, 135);
+        VisualizerPreset source = new VisualizerPreset("Senja 🎵", VisualizerPreset.ORBIT, VisualizerPreset.CUSTOM, 2, 135, 70, 150, 40, 210);
         Intent intent = PresetTransfer.shareIntent(context, source);
 
         assertEquals(Intent.ACTION_SEND, intent.getAction());
@@ -39,6 +39,10 @@ public class PresetTransferTest {
         assertEquals(source.name, imported.name);
         assertEquals(source.style, imported.style);
         assertEquals(source.palette, imported.palette);
+        assertEquals(source.size, imported.size);
+        assertEquals(source.thickness, imported.thickness);
+        assertEquals(source.smoothness, imported.smoothness);
+        assertEquals(source.hue, imported.hue);
         assertEquals(source.background, imported.background);
         assertEquals(source.response, imported.response);
     }

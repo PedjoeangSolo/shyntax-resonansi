@@ -547,7 +547,8 @@ public final class PlayerActivity extends Activity {
                     if (choice == 0) {
                         VisualizerPreset current = new VisualizerPreset(
                                 getString(R.string.preset_default_name), preset.style, preset.palette,
-                                preset.background, preset.response);
+                                preset.background, preset.response,
+                                preset.size, preset.thickness, preset.smoothness, preset.hue);
                         editPreset(-1, current);
                     } else if (choice == 1) {
                         openPresetFile();
@@ -640,8 +641,14 @@ public final class PlayerActivity extends Activity {
         amount.setMax(VisualizerPreset.MAX_RESPONSE - VisualizerPreset.MIN_RESPONSE);
         amount.setProgress(selected.response - VisualizerPreset.MIN_RESPONSE);
         form.addView(amount, new LinearLayout.LayoutParams(-1, dp(42)));
+        SeekBar[] shape = {
+                percentSlider(form, "Ukuran %d%%", VisualizerPreset.MIN_SIZE, VisualizerPreset.MAX_SIZE, selected.size),
+                percentSlider(form, "Ketebalan %d%%", VisualizerPreset.MIN_THICKNESS,
+                        VisualizerPreset.MAX_THICKNESS, selected.thickness),
+                percentSlider(form, "Kehalusan gerak %d%%", 0, VisualizerPreset.MAX_SMOOTHNESS, selected.smoothness),
+                percentSlider(form, "Rona warna kustom %d\u00b0", 0, VisualizerPreset.MAX_HUE, selected.hue)};
         Runnable update = () -> {
-            VisualizerPreset draft = draftPreset(name, style, tint, background, amount);
+            VisualizerPreset draft = draftPreset(name, style, tint, background, amount, shape);
             response.setText(getString(R.string.preset_response, draft.response));
             preview.configure(draft);
         };
@@ -669,6 +676,23 @@ public final class PlayerActivity extends Activity {
             @Override
             public void onStopTrackingTouch(SeekBar bar) {}
         });
+        for (SeekBar bar : shape) {
+            // Keep the label listener set by percentSlider and also redraw the preview.
+            SeekBar.OnSeekBarChangeListener label = (SeekBar.OnSeekBarChangeListener) bar.getTag();
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar source, int progress, boolean fromUser) {
+                    label.onProgressChanged(source, progress, fromUser);
+                    update.run();
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar source) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar source) {}
+            });
+        }
         update.run();
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -680,7 +704,7 @@ public final class PlayerActivity extends Activity {
         dialog.setOnDismissListener(ignored -> preview.setPlaying(false));
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            VisualizerPreset draft = draftPreset(name, style, tint, background, amount);
+            VisualizerPreset draft = draftPreset(name, style, tint, background, amount, shape);
             if (draft.name.isEmpty()) {
                 name.setError(getString(R.string.preset_name_required));
                 return;
@@ -689,6 +713,34 @@ public final class PlayerActivity extends Activity {
             applyPreset(draft);
             dialog.dismiss();
         });
+    }
+
+    /** A labelled slider; its label listener is also kept in the tag so callers can extend it. */
+    private SeekBar percentSlider(LinearLayout form, String format, int minimum, int maximum, int value) {
+        TextView text = label("", 14, SECONDARY, true);
+        addWithTop(form, text, 8);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(maximum - minimum);
+        SeekBar.OnSeekBarChangeListener listener = new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar source, int progress, boolean fromUser) {
+                String caption = String.format(Locale.ROOT, format, progress + minimum);
+                text.setText(caption);
+                source.setContentDescription(caption);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar source) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar source) {}
+        };
+        bar.setTag(listener);
+        bar.setOnSeekBarChangeListener(listener);
+        bar.setProgress(value - minimum);
+        listener.onProgressChanged(bar, value - minimum, false);
+        form.addView(bar, new LinearLayout.LayoutParams(-1, dp(42)));
+        return bar;
     }
 
     private Spinner presetField(LinearLayout form, int title, String[] entries, int choice) {
@@ -706,10 +758,13 @@ public final class PlayerActivity extends Activity {
     }
 
     private static VisualizerPreset draftPreset(EditText name, Spinner style, Spinner tint,
-            Spinner background, SeekBar response) {
+            Spinner background, SeekBar response, SeekBar[] shape) {
         return new VisualizerPreset(name.getText().toString().trim(), style.getSelectedItemPosition(),
                 tint.getSelectedItemPosition(), background.getSelectedItemPosition(),
-                response.getProgress() + VisualizerPreset.MIN_RESPONSE);
+                response.getProgress() + VisualizerPreset.MIN_RESPONSE,
+                shape[0].getProgress() + VisualizerPreset.MIN_SIZE,
+                shape[1].getProgress() + VisualizerPreset.MIN_THICKNESS,
+                shape[2].getProgress(), shape[3].getProgress());
     }
 
     private void chooseExportTrack() {

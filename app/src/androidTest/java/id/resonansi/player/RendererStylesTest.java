@@ -30,6 +30,30 @@ public class RendererStylesTest {
         }
     }
 
+    @Test
+    public void shapeAndColourSettingsChangeEveryStyle() {
+        for (int style = 0; style < VisualizerPreset.STYLES.length; style++) {
+            Bitmap usual = render(new VisualizerPreset("Uji", style, 0, 0, 100));
+            VisualizerPreset[] changed = {
+                    new VisualizerPreset("Uji", style, 0, 0, 100, 60, 100, 83, 0),
+                    new VisualizerPreset("Uji", style, 0, 0, 100, 100, 180, 83, 0),
+                    new VisualizerPreset("Uji", style, VisualizerPreset.RAINBOW, 0, 100),
+                    new VisualizerPreset("Uji", style, VisualizerPreset.CUSTOM, 0, 100, 100, 100, 83, 200)};
+            for (VisualizerPreset preset : changed) {
+                assertTrue("Style " + style + " ignores a setting", !usual.sameAs(render(preset)));
+            }
+        }
+    }
+
+    private static Bitmap render(VisualizerPreset preset) {
+        float[] values = new float[preset.style == VisualizerPreset.WAVEFORM
+                ? VisualizerRenderer.WAVE_POINTS : VisualizerRenderer.BAND_COUNT];
+        for (int i = 0; i < values.length; i++) values[i] = .3f + .5f * (i % 3) / 2;
+        Bitmap bitmap = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888);
+        new VisualizerRenderer().draw(new Canvas(bitmap), 360, 640, preset, values, VideoLayers.EMPTY);
+        return bitmap;
+    }
+
     private static Bitmap render(int style, VideoLayers layers, float level) {
         float[] values = new float[style == VisualizerPreset.WAVEFORM
                 ? VisualizerRenderer.WAVE_POINTS : VisualizerRenderer.BAND_COUNT];
